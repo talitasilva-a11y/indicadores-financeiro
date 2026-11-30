@@ -725,7 +725,12 @@
     const vg = M.vigente, gm = vg && M.grupoMes[vg.m] ? M.grupoMes[vg.m] : {};
     const fr = (vg && vg.finRow) || {};
     const pgD = (tp) => (vg ? sum(M.pay.filter((p) => p.m === vg.m && p.tipo === tp && p.v > 0), (p) => p.v) : null), pfD = pgD('PF'), pjD = pgD('PJ');
-    A.parcial = vg && vg.parcial ? { ...mkRow(vg.m, { fat: vg.fat, arr: vg.arr, inadInicial: fr.inadInicial == null ? null : fr.inadInicial, recuperado: fr.recuperado == null ? null : fr.recuperado, inadAberto: fr.inadAberto == null ? null : fr.inadAberto, pf: pfD, pj: pjD, outrosPj: gm.grupo != null && pjD != null ? Math.max(0, pjD - gm.grupo) : null, grupo: gm.grupo == null ? null : gm.grupo, brisanet: gm.brisanet == null ? null : gm.brisanet, sl: gm.sl == null ? null : gm.sl, j4: gm.j4 == null ? null : gm.j4, boleto: vg.boleto, cartao: vg.cartao, inadPf: fr.inadPf == null ? null : fr.inadPf, inadPj: fr.inadPj == null ? null : fr.inadPj }, null), _parcial: true } : null;
+    const fimPeriodo = ms.length && ms[ms.length - 1] === M.months[M.months.length - 1];
+    A.parcial = vg && vg.parcial && fimPeriodo ? { ...mkRow(vg.m, { fat: vg.fat, arr: vg.arr, inadInicial: fr.inadInicial == null ? null : fr.inadInicial, recuperado: fr.recuperado == null ? null : fr.recuperado, inadAberto: fr.inadAberto == null ? null : fr.inadAberto, pf: pfD, pj: pjD, outrosPj: gm.grupo != null && pjD != null ? Math.max(0, pjD - gm.grupo) : null, grupo: gm.grupo == null ? null : gm.grupo, brisanet: gm.brisanet == null ? null : gm.brisanet, sl: gm.sl == null ? null : gm.sl, j4: gm.j4 == null ? null : gm.j4, boleto: vg.boleto, cartao: vg.cartao, inadPf: fr.inadPf == null ? null : fr.inadPf, inadPj: fr.inadPj == null ? null : fr.inadPj }, null), _parcial: true } : null;
+    const msT = ms.concat(A.parcial ? [A.parcial.m] : []);
+    // mês em andamento sem nenhum lançamento (zero) é tratado como "ainda não lançado", para não aparecer como se fosse zero real
+    if (A.parcial) for (const k of ['desc', 'descN', 'equip', 'equipN', 'cancel', 'cancelPf', 'cancelPj', 'cancelBris', 'cancelMens', 'inst', 'instPf', 'instPj', 'instBris', 'saldo', 'ret', 'spcInc', 'spcIncN', 'spcExc', 'spcExcN']) if (A.parcial[k] === 0) A.parcial[k] = null;
+    A.serieT = A.serie.concat(A.parcial ? [A.parcial] : []); // meses fechados + mês em andamento (gráficos e tabelas vão até o mês vigente)
     const dUteis = (m) => { let n = 0; for (let d = 1; d <= daysIn(m); d++) { const iso = `${m}-${String(d).padStart(2, '0')}`, w = wd(iso); if (w !== 0 && w !== 6 && !M.hol.has(iso)) n++; } return n; };
     A.serie.forEach((s, i) => { s.diasUteis = dUteis(s.m); s.arrDiaUtil = s.arr / s.diasUteis; s.varDiaUtil = i > 0 ? div(s.arrDiaUtil - A.serie[i - 1].arrDiaUtil, A.serie[i - 1].arrDiaUtil) : null; });
     A.trimestres = [];
@@ -745,6 +750,7 @@
     A.pjBridge = cmp ? bridgePJ(M, cmp.base, cmp.atual) : null;
     A.pjTrans = [];
     for (let i = 0; i < ms.length - 1; i++) { const b = bridgePJ(M, [ms[i]], [ms[i + 1]]); A.pjTrans.push({ de: ms[i], para: ms[i + 1], b }); }
+    if (A.parcial && ms.length) A.pjTrans.push({ de: ms[ms.length - 1], para: A.parcial.m, parcial: true, b: bridgePJ(M, [ms[ms.length - 1]], [A.parcial.m]) });
     if (M.months.indexOf(ms[0]) > 0 && ms.length) { const prev = M.months[M.months.indexOf(ms[0]) - 1]; A.pjTrans.unshift({ de: prev, para: ms[0], b: bridgePJ(M, [prev], [ms[0]]) }); }
     // PJ: pagamentos fora do padrão (acima da média do próprio cliente)
     A.atipicos = [];
@@ -770,9 +776,9 @@
     }
     A.mudaDia.sort((a, b) => b.valor - a.valor);
     // PJ de fim de mês
-    A.fimMes = M.fimMes.filter((x) => ms.includes(x.m));
+    A.fimMes = M.fimMes.filter((x) => msT.includes(x.m));
     const fmByM = {}; for (const x of A.fimMes) { const o = (fmByM[x.m] = fmByM[x.m] || { m: x.m, entra: x.entra, v: 0, clientes: new Set() }); o.v += x.v; o.clientes.add(x.cod); }
-    A.fimMesResumo = ms.map((m) => fmByM[m] ? { m, entra: fmByM[m].entra, v: fmByM[m].v, clientes: fmByM[m].clientes.size } : { m, entra: addM(m, 1), v: 0, clientes: 0 });
+    A.fimMesResumo = msT.map((m) => fmByM[m] ? { m, entra: fmByM[m].entra, v: fmByM[m].v, clientes: fmByM[m].clientes.size } : { m, entra: addM(m, 1), v: 0, clientes: 0 });
     // top clientes PJ
     const totalArr = A.k.arr;
     A.top = [...M.pjc.values()].map((c) => ({ cod: c.cod, nome: c.nome, tags: c.tags, v: sum(ms, (m) => c.byM[m] || 0), meses: ms.filter((m) => (c.byM[m] || 0) > 0).length })).filter((c) => c.v > 0).sort((a, b) => b.v - a.v);
@@ -802,20 +808,20 @@
     // contingentes por episódio: período de inadimplência até o cancelamento, e o que aconteceu depois
     const contAll = M.cont;
     const L = {}, Cm = {}; let cum = 0;
-    for (const m of M.months) { L[m] = sum(contAll.filter((c) => c.stop <= m && m <= c.mCanc), (c) => c.mens); cum += L[m]; Cm[m] = cum; }
-    A.contSerie = ms.map((m) => {
+    for (const m of M.months.concat(M.parcial ? [M.parcial] : [])) { L[m] = sum(contAll.filter((c) => c.stop <= m && m <= c.mCanc), (c) => c.mens); cum += L[m]; Cm[m] = cum; }
+    A.contSerie = msT.map((m) => {
       const novos = contAll.filter((c) => c.mCanc === m), reat = novos.filter((c) => c.situacao === 'Reativou');
       return { m, episodios: novos.length, clientes: new Set(novos.map((c) => c.id)).size, placas: sum(novos, (c) => c.placas), mens: sum(novos, (c) => c.mens), atraso: sum(novos, (c) => c.atraso), recup: sum(novos, (c) => c.recup), semRecup: sum(novos, (c) => c.semRecup), reativaram: reat.length, reativMens: sum(reat, (c) => c.mens), naoEntrou: L[m], acumulado: Cm[m], emAtraso: contAll.filter((c) => c.stop <= m && m <= c.mCanc).length, estoque: M.ass[m] ? M.ass[m].contingente : null };
     });
-    A.serie.forEach((s2, i) => { s2.contEstoque = A.contSerie[i].estoque; s2.contEmAtraso = A.contSerie[i].emAtraso; s2.contNaoEntrou = A.contSerie[i].naoEntrou; });
+    A.serieT.forEach((s2, i) => { s2.contEstoque = A.contSerie[i].estoque; s2.contEmAtraso = A.contSerie[i].emAtraso; s2.contNaoEntrou = A.contSerie[i].naoEntrou; });
     const cp = contAll.filter((c) => ms.includes(c.mCanc)), sit = (x) => cp.filter((c) => c.situacao === x);
-    const lastS = A.contSerie[A.contSerie.length - 1];
+    const lastS = A.contSerie[ms.length - 1];
     A.cont = {
       episodios: cp.length, clientes: new Set(cp.map((c) => c.id)).size, placas: sum(cp, (c) => c.placas), mens: sum(cp, (c) => c.mens), atraso: sum(cp, (c) => c.atraso), recup: sum(cp, (c) => c.recup), semRecup: sum(cp, (c) => c.semRecup),
       nPagou: sit('Pagou a dívida').length, nReativou: sit('Reativou').length, nSem: sit('Sem pagamento').length,
       dividaPagou: sum(sit('Pagou a dívida'), (c) => c.atraso), dividaReativou: sum(sit('Reativou'), (c) => c.atraso), dividaSem: sum(sit('Sem pagamento'), (c) => c.atraso),
       recupPagou: sum(sit('Pagou a dívida'), (c) => c.recup), recupReativou: sum(sit('Reativou'), (c) => c.recup), reativMens: sum(sit('Reativou'), (c) => c.mens),
-      naoEntrouPeriodo: sum(A.contSerie, (x) => x.naoEntrou), naoEntrouUltimo: lastS.naoEntrou, emAtrasoUltimo: lastS.emAtraso, estoqueFim: lastS.estoque,
+      naoEntrouPeriodo: sum(A.contSerie.slice(0, ms.length), (x) => x.naoEntrou), naoEntrouUltimo: lastS.naoEntrou, emAtrasoUltimo: lastS.emAtraso, estoqueFim: lastS.estoque,
       deRegistro: cp.filter((c) => c.base === 'pagamento').length, estimado: cp.filter((c) => c.base !== 'pagamento').length, semPag: cp.filter((c) => c.base === 'estimado (sem pagamento em 2026)').length,
       antesInicio: cp.filter((c) => c.antesInicio).length, mediaMesesAtraso: avg(cp.map((c) => c.mesesAtraso)),
       mediaMesesDesdeUltimo: avg(cp.filter((c) => c.ultimo).map((c) => (Date.parse(c.d) - Date.parse(c.ultimo)) / 864e5 / 30.4)),
@@ -924,8 +930,9 @@
       ins.push({ id: 'efic', rel: 4, titulo: 'Arrecadado sobre faturado', texto: `Foi arrecadado ${F.pct(ult.efic)} do faturamento em ${F.mesC(ult.m)}, contra média de ${F.pct(mm(S2.slice(0, -1), (x) => x.efic))} nos meses anteriores. Faturamento e arrecadação caminham juntos (relação ${leitura(pearson(S2.map((x) => x.fat), S2.map((x) => x.arr)), nn).txt}).`, como: 'Quando o faturamento cai, a arrecadação cai junto; a diferença entre os dois é a inadimplência inicial.', conf: leitura(pearson(S2.map((x) => x.fat), S2.map((x) => x.arr)), nn).conf });
     }
     // 9) PJ que pararam de vez x pularam um mês
-    if (A.pjTrans.length) {
-      const sdv = sum(A.pjTrans, (t) => t.deVez.n), vdv = sum(A.pjTrans, (t) => t.deVez.v), svo = sum(A.pjTrans, (t) => t.voltaram.n), last = A.pjTrans[A.pjTrans.length - 1];
+    const trF = A.pjTrans.filter((t) => !t.parcial);
+    if (trF.length) {
+      const sdv = sum(trF, (t) => t.deVez.n), vdv = sum(trF, (t) => t.deVez.v), svo = sum(trF, (t) => t.voltaram.n), last = trF[trF.length - 1];
       ins.push({ id: 'pjparou', rel: 16 + Math.abs(last.aguardando.v) / 5000, titulo: 'Clientes PJ: pularam um mês x pararam de vez', texto: `Nas transições do período, ${F.n(sdv)} clientes PJ pararam de vez (${F.brl(-vdv)} que pagavam no mês anterior) e ${F.n(svo)} apenas pularam um mês e voltaram a pagar. De ${F.mesC(last.de)} para ${F.mesC(last.para)}, ${F.n(last.aguardando.n)} clientes (${F.brl(-last.aguardando.v)}) ainda não tinham pago em ${F.mesC(last.para)} e podem pagar no mês seguinte.`, como: 'Boa parte de quem "parou" volta a pagar depois: olhe primeiro os que pararam de vez.', conf: 'média' });
     }
     // 10) contingentes: o que foi recuperado
@@ -937,7 +944,7 @@
       const vA = pct1(ult.arr, pen.arr); if (vA <= -0.03) ate_.push({ nivel: 'alto', texto: `Arrecadação de ${F.mesC(ult.m)} ${F.pctS(vA)} sobre ${F.mesC(pen.m)} (${F.brlS(ult.arr - pen.arr)}).` });
     }
     if (ult.inadAbPct >= 0.02) ate_.push({ nivel: 'alto', texto: `Inadimplência em aberto em ${F.pct(ult.inadAbPct)} do faturamento de ${F.mesC(ult.m)} (${F.brl(ult.inadAb)}), a média do período é ${F.pct(mm(S2, (x) => x.inadAbPct))}.` });
-    const lt = A.pjTrans[A.pjTrans.length - 1];
+    const lt = trF[trF.length - 1];
     if (lt && lt.aguardando.n && -lt.aguardando.v >= 10000) ate_.push({ nivel: 'médio', texto: `${F.n(lt.aguardando.n)} clientes PJ pagaram em ${F.mesC(lt.de)} e ainda não em ${F.mesC(lt.para)}, somando ${F.brl(-lt.aguardando.v)}; maiores: ${lt.b.parouAguardando.slice(0, 3).map((r) => `${r.nome} (cód ${r.cod})`).join('; ')}.` });
     if (ult.contEstoque) ate_.push({ nivel: 'médio', texto: `${F.n(ult.contEstoque)} contingente(s) em carteira ao fim de ${F.mesC(ult.m)}, ainda a cancelar.` });
     if (A.top3 >= 0.5) ate_.push({ nivel: 'médio', texto: `Concentração: os 3 maiores clientes PJ somam ${F.pct(A.top3)} da arrecadação.` });

@@ -145,7 +145,11 @@
       const col = s.color || SERIES[i % SERIES.length], pts = rows.filter((r) => r[s.key] != null && !isNaN(r[s.key]));
       if (!pts.length) return;
       if (s.area) svg.append('path').datum(pts).attr('d', d3.area().x((r) => x(r.x)).y0(y(Math.max(y0.domain()[0], Math.min(0, y0.domain()[1])))).y1((r) => y(r[s.key])).curve(d3.curveMonotoneX)).attr('fill', grad(defs, col));
-      svg.append('path').datum(pts).attr('d', d3.line().x((r) => x(r.x)).y((r) => y(r[s.key])).curve(d3.curveMonotoneX)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.4).attr('stroke-linecap', 'round').attr('stroke-dasharray', s.dash || null);
+      const fech = pts.filter((r) => !r._parcial), emAnd = pts.filter((r) => r._parcial);
+      svg.append('path').datum(emAnd.length && fech.length > 1 ? fech : pts).attr('d', d3.line().x((r) => x(r.x)).y((r) => y(r[s.key])).curve(d3.curveMonotoneX)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.4).attr('stroke-linecap', 'round').attr('stroke-dasharray', s.dash || null);
+      if (emAnd.length && fech.length > 1) { // mês em andamento: último trecho tracejado
+        svg.append('path').datum([fech[fech.length - 1], emAnd[emAnd.length - 1]]).attr('d', d3.line().x((r) => x(r.x)).y((r) => y(r[s.key]))).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.4).attr('stroke-dasharray', '4 4').attr('stroke-linecap', 'round');
+      }
       if (o.labels === true) { pts.forEach((r) => Lb.push({ cx: x(r.x), top: y(r[s.key]) - 2, bot: y(r[s.key]) + 2, bw: 0, str: fl(r[s.key]), comp: o.fmtCompact ? o.fmtCompact(r[s.key]) : fl(r[s.key]), dir: 'up', cor: col })); linhasPts.push(pts.map((r) => [x(r.x), y(r[s.key])])); }
       else { const last = pts[pts.length - 1]; svg.append('circle').attr('cx', x(last.x)).attr('cy', y(last[s.key])).attr('r', 4.2).attr('fill', '#fff').attr('stroke', col).attr('stroke-width', 2.4); if (o.labels !== false) pills.push({ x: x(last.x) + 8, y: y(last[s.key]), str: fl(last[s.key]), col }); }
     });
@@ -159,7 +163,7 @@
     const tip = tooltip(el), step = x.step();
     const hv = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).attr('stroke', PAL.cinza).attr('stroke-dasharray', '2 3').attr('opacity', 0);
     svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r + 24).attr('height', H - m.t - m.b).attr('fill', 'transparent')
-      .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev); const i = Math.max(0, Math.min(cats.length - 1, Math.round((px - x(cats[0])) / (step || 1)))); const r = rows[i]; hv.attr('x1', x(r.x)).attr('x2', x(r.x)).attr('opacity', 1); tip.show(x(r.x), py, xl(r.x), S.map((s, k) => [s.label, ft(r[s.key]), s.color || SERIES[k % SERIES.length]])); })
+      .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev); const i = Math.max(0, Math.min(cats.length - 1, Math.round((px - x(cats[0])) / (step || 1)))); const r = rows[i]; hv.attr('x1', x(r.x)).attr('x2', x(r.x)).attr('opacity', 1); tip.show(x(r.x), py, xl(r.x) + (r._parcial ? ' (em andamento)' : ''), S.map((s, k) => [s.label, ft(r[s.key]), s.color || SERIES[k % SERIES.length]])); })
       .on('pointerleave', () => { hv.attr('opacity', 0); tip.hide(); });
   }
 
@@ -198,14 +202,14 @@
     const x = d3.scaleBand(cats, [m.l, W - m.r]).padding(0.3), y = d3.scaleLinear(y0.domain(), [H2 - m.b, m.t]), yr = yr0 ? d3.scaleLinear(yr0.domain(), [H2 - m.b, m.t]) : null;
     grid(svg, y, m.l, W - m.r, y.ticks(4), fmt);
     if (yr) yr.ticks(4).forEach((t) => txt(svg, W - m.r + 8, yr(t), L.fmt ? L.fmt(t) : t, { anchor: 'start', fill: L.color || PAL.laranja }));
-    if (encaixa) cats.forEach((c, i) => txtLinhas(svg, x(c) + x.bandwidth() / 2, H2 - 9, labs[i], { anchor: 'middle' }));
-    else pickX(cats, W - m.l - m.r, 40, xl).forEach((c) => txt(svg, x(c) + x.bandwidth() / 2, H2 - 9, xl(c), { anchor: 'middle' }));
+    if (encaixa) cats.forEach((c, i) => { const hw = Math.max(...labs[i].map((l) => l.length)) * 6 / 2; txtLinhas(svg, Math.min(W - 2 - hw, Math.max(2 + hw, x(c) + x.bandwidth() / 2)), H2 - 9, labs[i], { anchor: 'middle' }); });
+    else pickX(cats, W - m.l - m.r, 40, xl).forEach((c) => { const hw = String(xl(c)).length * 6 / 2; txt(svg, Math.min(W - 2 - hw, Math.max(2 + hw, x(c) + x.bandwidth() / 2)), H2 - 9, xl(c), { anchor: 'middle' }); });
     const xi = d3.scaleBand(S.map((s) => s.key), [0, x.bandwidth()]).padding(0.12);
     const colOf = (r, s, i) => (o.colorFn ? o.colorFn(r, s, i) : o.signColor ? (r[s.key] < 0 ? PAL.negativo : PAL.positivo) : (s.color || SERIES[i % SERIES.length]));
     let linhaBloq = [];
     const g = svg.append('g'), Lb = [], segs = [];
     rows.forEach((r) => {
-      const par = o.parcial && r[o.parcial], ex = par ? { stroke: PAL.violetaEscuro, opacity: 0.55 } : null;
+      const par = r[o.parcial === undefined ? '_parcial' : o.parcial], ex = par ? { stroke: PAL.violetaEscuro, opacity: 0.55 } : null;
       let acc = 0; const cx0 = x(r.x) + x.bandwidth() / 2;
       S.forEach((s, i) => {
         const v0 = r[s.key]; if (v0 == null) return; const v = val(r, s), col = colOf(r, s, i);
@@ -249,11 +253,11 @@
     const tip = tooltip(el);
     svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => x(r.x) - 4).attr('width', x.bandwidth() + 8).attr('y', m.t).attr('height', H2 - m.t - m.b).attr('fill', 'transparent')
       .on('pointermove', (ev, r) => {
-        const [px, py] = d3.pointer(ev, svg.node()); const lines = S.map((s, i) => [s.label, (r[s.key] == null && o.parcial && r[o.parcial] ? 'ainda não lançado' : ft(r[s.key])) + (o.pct100 && tot(r) ? ' (' + fmt(val(r, s)) + ')' : ''), colOf(r, s, i)]);
+        const [px, py] = d3.pointer(ev, svg.node()); const lines = S.map((s, i) => [s.label, (r[s.key] == null && r[o.parcial === undefined ? '_parcial' : o.parcial] ? 'ainda não lançado' : ft(r[s.key])) + (o.pct100 && tot(r) ? ' (' + fmt(val(r, s)) + ')' : ''), colOf(r, s, i)]);
         if (stacked && S.length > 1 && !o.pct100) lines.push(['Total', ft(tot(r)), PAL.grafite]);
         if (P) lines.push([P.label, r[P.key] != null && !isNaN(r[P.key]) ? (P.fmtTip || ft)(r[P.key]) + (P.faixa && r[P.faixa[0]] != null ? ` (entre ${(P.fmtTip || ft)(r[P.faixa[0]])} e ${(P.fmtTip || ft)(r[P.faixa[1]])})` : '') : 'sem histórico para projetar', P.color || PAL.grafite]);
-        if (L) lines.push([L.label, r[L.key] != null && !isNaN(r[L.key]) ? (L.fmtTip || L.fmt || String)(r[L.key]) : (o.parcial && r[o.parcial] ? 'ainda não lançada (mês em andamento)' : 'sem dado'), L.color || PAL.laranja]);
-        tip.show(px * (el.clientWidth || W) / W, py, xl(r.x) + (o.parcial && r[o.parcial] ? ' (em andamento)' : ''), lines);
+        if (L) lines.push([L.label, r[L.key] != null && !isNaN(r[L.key]) ? (L.fmtTip || L.fmt || String)(r[L.key]) : (r[o.parcial === undefined ? '_parcial' : o.parcial] ? 'ainda não lançada (mês em andamento)' : 'sem dado'), L.color || PAL.laranja]);
+        tip.show(px * (el.clientWidth || W) / W, py, xl(r.x) + (r[o.parcial === undefined ? '_parcial' : o.parcial] ? ' (em andamento)' : ''), lines);
       })
       .on('pointerleave', () => tip.hide());
     const vNeed = Math.max(...Lb.map((q) => tw(q.str))) + 8;

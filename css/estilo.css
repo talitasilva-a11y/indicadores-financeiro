@@ -88,7 +88,7 @@ details.nota-d>p{margin-top:4px}
 @media(min-width:1100px){.kpis{grid-template-columns:repeat(var(--cols,5),minmax(0,1fr))}}
 .kpi{position:relative;background:var(--card);border-radius:var(--raio);padding:14px 16px 12px;box-shadow:var(--sombra);min-width:0;overflow:hidden;display:flex;flex-direction:column;gap:2px;border-top:3px solid var(--violeta)}
 .kpi.alerta-o{border-top-color:var(--laranja)}
-.kpi-l{font-size:12.5px;font-weight:500;color:var(--tinta-2);display:flex;justify-content:space-between;gap:8px}
+.kpi-l{font-size:12.5px;font-weight:500;color:var(--tinta-2);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .kpi-tag{font-size:10.5px;font-weight:600;border-radius:999px;padding:1px 8px;background:var(--violeta-bg);color:var(--violeta-esc);white-space:nowrap;align-self:flex-start}
 .kpi-tag.parcial{background:var(--laranja-bg);color:var(--laranja-esc)}
 .kpi-v{font-size:clamp(19px,1.55vw,23px);font-weight:700;line-height:1.15;margin:4px 0 2px;letter-spacing:-.01em;overflow-wrap:anywhere}
