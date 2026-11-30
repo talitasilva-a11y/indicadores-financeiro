@@ -20,7 +20,20 @@ window.SITE_CONFIG = {
      NUNCA publique INADIMPLÊNCIA DETALHADA, DISCADOR VOZ, DISCADOR CHAT nem o documento inteiro: têm nome, telefone e documento sem máscara.
      Cada link tem a forma: https://docs.google.com/spreadsheets/d/e/2PACX-.../pub?gid=NÚMERO&single=true&output=csv */
   csv: [
-    // 'https://docs.google.com/spreadsheets/d/e/2PACX-.../pub?gid=...&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=30033335&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1373414793&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1927546840&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1829555914&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=3430472&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1537337418&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1506698121&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=30988306&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=567572396&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1629038161&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=657517702&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1385913403&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=59518643&single=true&output=csv',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vTLY3YwuhztDEixyxCyetbNnGgvziW1UBTUGyod3Z7aJAI-O0SGOZshqhz0POidTDdOVC7C109w9VVT/pub?gid=1012314029&single=true&output=csv',
   ],
 
   grupoBrisanet: [154, 11239, 16306],   // Brisanet, S&L Locadora e 4J Telecom (códigos)

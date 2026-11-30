@@ -575,18 +575,18 @@
     }));
     const obrig = ['FINANCEIRO', 'DETALHADA'], faltam = obrig.filter((k) => !out[k]);
     if (modo === 'csv' && (falhas.length || faltam.length)) throw new Error('Não consegui ler a planilha publicada (' + (falhas.concat(faltam.map((k) => 'falta ' + k))).join('; ') + ').');
-    const usouLocal = [];
+    const lidas = Object.keys(out).length, usouLocal = [];
     if (local) for (const k of Object.keys(local)) if (k !== '_meta' && !out[k]) { out[k] = local[k]; usouLocal.push(k); }
-    if (!Object.keys(out).length) throw new Error('Nenhuma aba pôde ser lida.');
-    fonte = { tipo: usouLocal.length ? 'misto' : 'planilha', quando: new Date(), avisos: falhas, usouLocal, copiaLocal: local && local._meta && local._meta.gerado_em };
+    fonte = { tipo: !lidas ? 'reserva' : usouLocal.length ? 'misto' : 'planilha', quando: new Date(), avisos: falhas, usouLocal, copiaLocal: local && local._meta && local._meta.gerado_em };
     return out;
   }
   function rodapeTexto() {
     const hora = (d) => new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
     const partes = [];
     if (fonte.tipo === 'local') partes.push(`Dados gerados em ${fonte.quando || '-'}`);
+    else if (fonte.tipo === 'reserva') partes.push(`ATENÇÃO: planilha indisponível em ${hora(fonte.quando)}; mostrando a cópia local gerada em ${fonte.copiaLocal || '-'}`);
     else partes.push(`Planilha lida em ${hora(fonte.quando)}`);
-    if (fonte.usouLocal && fonte.usouLocal.length) partes.push(`ATENÇÃO: usando a cópia local (${fonte.copiaLocal || '-'}) para ${fonte.usouLocal.join(', ')}`);
+    if (fonte.tipo === 'misto') partes.push(`ATENÇÃO: usando a cópia local (${fonte.copiaLocal || '-'}) para ${fonte.usouLocal.join(', ')}`);
     if (M && M.extratoUlt) partes.push(`extrato até ${F.data(M.extratoUlt)}`);
     if (M && M.cob) partes.push(`pagamentos até ${F.data(M.cob.ate)}`);
     return partes.join(' · ');
