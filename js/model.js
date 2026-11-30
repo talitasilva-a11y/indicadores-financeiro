@@ -492,15 +492,16 @@
       ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip, extratoUlt, vigente, parcial: vigente && vigente.parcial ? vigente.m : null, grupoMes, cob: analisaCobranca(raw.COBRANCA, Q, cfg) };
   }
 
-  /* ---------------- projeção do mês: ritmo x ritmo ajustado por instalações e cancelamentos ----------------
-     Ritmo: acumulado do extrato até o dia ÷ fração média acumulada nesse dia (meses completos anteriores).
-     Ajuste: o ritmo já "carrega" o efeito médio de instalações e cancelamentos dos meses anteriores. O ajuste soma só a DIFERENÇA do mês
-     em relação à média histórica, com o mesmo corte de dia (para não contar duas vezes):
-       primeira fatura = ticket da instalação + ticket da mensalidade (novas vendas); fatura gerada 10 dias antes do vencimento;
-       paga no mês de (instalação + 10 dias) se o dia habitual de pagamento >= dia dessa data, senão no mês seguinte;
-       Brisanet: paga no 2º mês depois da instalação (R$ 250,00 + R$ 79,90);
-       cancelamento (exceto contingente, que já não pagava) deixa de pagar a mensalidade do mês. */
-  const BRIS = { inst: 250, mens: 79.9, atraso: 2 };
+  /* ---------------- projeção do mês (padrão: base + instalações − cancelamentos, misturada com o ritmo do mês) ----------------
+     Grupo Brisanet (paga junto, no início do mês): o que já foi pago ÷ parcela que costuma estar paga naquele dia. As instalações da Brisanet
+       (R$ 250,00 + R$ 79,90, pagas 2 meses depois) já estão dentro desse pagamento: não são somadas de novo.
+     Resto (sem o Grupo): base = média do resto nos 2 meses fechados anteriores;
+       + instalações PF/PJ cuja 1ª fatura (ticket da instalação + ticket da mensalidade) cai no mês: fatura gerada 10 dias antes do vencimento,
+         paga no mês de (instalação + 10 dias) se o dia habitual de pagamento >= dia dessa data, senão no mês seguinte;
+       − mensalidade dos cancelamentos (exceto contingentes, que já não pagavam; só de quem pagou nos 62 dias anteriores):
+         o cancelado no mês anterior sai inteiro do mês, o do próprio mês sai na parte que ainda ia pagar.
+     Mistura: resto = (1 − w) × (base + instalações − cancelamentos) + w × ritmo do resto, com w = (parcela do resto já arrecadada)³,
+       então no início do mês vale a conta e no fim vale o que já entrou. Ritmo = acumulado ÷ parcela média do mês (mostrado ao lado). */
   function distDia(M) { // probabilidade de pagar até cada dia do mês, por tipo (DETALHADA, só pagamentos > 0 de meses fechados)
     const out = {};
     for (const tp of ['PF', 'PJ']) {
@@ -513,62 +514,82 @@
   }
   const tickerDe = (M, m) => { const ms = Object.keys(M.tick).filter((x) => x <= m).sort(); for (let i = ms.length - 1; i >= 0; i--) { const t = M.tick[ms[i]]; if (t && (t.instpf != null || t.menspf != null || t.instpj != null || t.menspj != null)) return t; } return {}; };
   const addDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-  function efeitoInst(M, DD, m, dia) { // arrecadação esperada em m vinda da 1ª fatura das instalações conhecidas até (m, dia)
+  const cumDia = (porDia, d) => { let a = 0; for (let k = 1; k <= d; k++) a += (porDia && porDia[k]) || 0; return a; };
+  function projCtx(M) { // distribuição dos dias de pagamento e pagamentos do Grupo por dia (calculados uma vez por modelo)
+    if (M._pctx) return M._pctx;
+    const gset = new Set((M.cfg && M.cfg.grupoBrisanet) || []), G = {};
+    for (const p of M.pay) if (gset.has(p.cod) && p.v > 0) { const d = +p.d.slice(8, 10); (G[p.m] = G[p.m] || {})[d] = (G[p.m][d] || 0) + p.v; }
+    return (M._pctx = { DD: distDia(M), G, temGrupo: gset.size > 0 && Object.keys(G).length > 0 });
+  }
+  function efeitoInst(M, DD, m, dia) { // arrecadação esperada em m vinda da 1ª fatura das instalações PF e PJ conhecidas até (m, dia)
     const corte = `${m}-${String(dia).padStart(2, '0')}`, t = tickerDe(M, m); let v = 0;
     for (const i of M.inst) {
-      if (i.d > corte) continue;
-      if (i.tipo === 'BRISANET') { if (addM(i.m, BRIS.atraso) === m) v += BRIS.inst + BRIS.mens; continue; }
+      if (i.d > corte || i.tipo === 'BRISANET') continue; // Brisanet já está no pagamento do Grupo
       const tp = i.tipo === 'PJ' ? 'PJ' : 'PF', val = tp === 'PJ' ? (t.instpj || 0) + (t.menspj || 0) : (t.instpf || 0) + (t.menspf || 0);
-      const f = addDias(i.d, 10), mf = f.slice(0, 7), D = +f.slice(8, 10); // fatura vence/paga a partir daqui
-      if (mf === m) v += val * (1 - (DD[tp].cum[D - 1] || 0)); // paga no próprio mês se o dia habitual >= D
-      else if (addM(mf, 1) === m) v += val * (DD[tp].cum[D - 1] || 0); // quem paga antes de D só paga no mês seguinte
+      const f = addDias(i.d, 10), mf = f.slice(0, 7), D = +f.slice(8, 10);
+      if (mf === m) v += val * (1 - (DD[tp].cum[D - 1] || 0)); else if (addM(mf, 1) === m) v += val * (DD[tp].cum[D - 1] || 0);
     }
     return v;
   }
-  function efeitoCanc(M, DD, m, dia) { // mensalidade que deixa de entrar em m por cancelamentos (exceto contingentes)
+  function efeitoCanc(M, DD, m, dia) { // mensalidade que deixa de entrar em m por cancelamentos (sem contingentes, só de quem estava pagando)
     const corte = `${m}-${String(dia).padStart(2, '0')}`, ant = addM(m, -1); let v = 0;
     for (const c of M.canc) {
       if (c.motivo === 'CONTINGENTE' || !c.valor || c.d > corte) continue;
+      const lim = addDias(c.d, -62); if (!(M.payByCod.get(c.id) || []).some((p) => p.v > 0 && p.d < c.d && p.d >= lim)) continue;
       const tp = c.tipo === 'PF' ? 'PF' : 'PJ', x = +c.d.slice(8, 10);
       if (c.m === ant) v += c.valor; else if (c.m === m) v += c.valor * (1 - (DD[tp].cum[x] || 0));
     }
     return v;
   }
-  function projecaoMes(M, m, dia, DD) {
-    DD = DD || distDia(M); const e = M.ext && M.ext[m]; if (!e) return null;
-    const comp = Object.keys(M.ext).filter((x) => x < m && M.ext[x].dias >= daysIn(x)).sort();
-    if (comp.length < 2) return null;
-    const cum = (x, d) => { let a = 0; for (let k = 1; k <= d; k++) a += M.ext[x].porDia[k] || 0; return a; };
-    const fr = avg(comp.map((x) => (M.ext[x].total ? cum(x, dia) / M.ext[x].total : 0)));
+  function projecaoMes(M, m, dia) {
+    const e = M.ext && M.ext[m]; if (!e) return null;
+    const { DD, G, temGrupo } = projCtx(M), comp = Object.keys(M.ext).filter((x) => x < m && M.ext[x].dias >= daysIn(x)).sort();
+    if (comp.length < 1) return null;
+    const ec = (x, d) => cumDia(M.ext[x].porDia, d), gc = (x, d) => cumDia(G[x], d), gt = (x) => cumDia(G[x], 31);
+    const fr = avg(comp.map((x) => (M.ext[x].total ? ec(x, dia) / M.ext[x].total : 0)));
     if (!(fr > 0.05)) return null;
-    const acum = cum(m, dia), ritmo = acum / fr;
-    // histórico do efeito: só meses com dados de instalação/cancelamento nos 2 meses anteriores
-    const iniI = M.inst.length ? M.inst.map((i) => i.m).sort()[0] : null, iniC = M.canc.length ? M.canc.map((i) => i.m).sort()[0] : null;
-    const hist = comp.filter((x) => iniI && iniC && addM(x, -2) >= iniI && addM(x, -2) >= iniC);
-    if (hist.length < 2) return { m, dia, acum, fracao: fr, ritmo, ajustada: null, ajuste: null };
-    const hI = avg(hist.map((x) => efeitoInst(M, DD, x, dia))), hC = avg(hist.map((x) => efeitoCanc(M, DD, x, dia)));
-    const eI = efeitoInst(M, DD, m, dia), eC = efeitoCanc(M, DD, m, dia), ajI = eI - hI, ajC = -(eC - hC), aj = ajI + ajC;
-    return { m, dia, acum, fracao: fr, ritmo, ajustada: ritmo + aj, ajuste: aj, ajusteInst: ajI, ajusteCanc: ajC, instMes: eI, instHist: hI, cancMes: eC, cancHist: hC, nHist: hist.length };
+    const acum = ec(m, dia), ritmo = acum / fr, r = { m, dia, acum, fracao: fr, ritmo, padrao: null, pad: ritmo, metodo: 'ritmo' };
+    const compG = temGrupo ? comp.filter((x) => gt(x) > 0 && M.ext[x].total - gt(x) > 0) : comp;
+    if (!compG.length) return r;
+    let gexp = 0, gm = 0, fng, ngm;
+    if (temGrupo) {
+      const pg = avg(compG.map((x) => gc(x, dia) / gt(x)));
+      fng = avg(compG.map((x) => (ec(x, dia) - gc(x, dia)) / (M.ext[x].total - gt(x)))); gm = gc(m, dia); ngm = Math.max(0, acum - gm);
+      gexp = pg >= 0.5 ? gm / pg : avg(compG.slice(-3).map(gt));
+    } else { fng = fr; ngm = acum; }
+    if (!(fng > 0.02)) return r;
+    const base = avg(compG.slice(-2).map((x) => M.ext[x].total - (temGrupo ? gt(x) : 0)));
+    const eI = efeitoInst(M, DD, m, dia), eC = efeitoCanc(M, DD, m, dia), w = Math.pow(Math.min(1, fng), 3), conta = base + eI - eC, restoRitmo = ngm / fng;
+    r.padrao = gexp + (1 - w) * conta + w * restoRitmo; r.pad = r.padrao; r.metodo = 'padrao';
+    Object.assign(r, { gExp: gexp, gAcum: gm, base, instalacoes: eI, cancelamentos: eC, peso: w, restoConta: conta, restoRitmo, fracaoResto: fng });
+    return r;
   }
   /* teste retroativo: refaz a projeção de cada mês fechado em vários dias e compara com o realizado */
   function backtestProjecao(M, dias) {
-    dias = dias || [8, 12, 16, 20, 24]; const DD = distDia(M), out = [];
+    dias = dias || [8, 12, 16, 20, 24]; const out = [];
     for (const m of M.months) {
       const e = M.ext && M.ext[m]; if (!e || e.dias < daysIn(m)) continue;
-      for (const d of dias) { const r = projecaoMes(M, m, d, DD); if (r && r.ajustada != null) out.push({ m, dia: d, real: e.total, ritmo: r.ritmo, ajustada: r.ajustada, eR: (r.ritmo - e.total) / e.total, eA: (r.ajustada - e.total) / e.total }); }
+      for (const d of dias) { const r = projecaoMes(M, m, d); if (r && r.padrao != null) out.push({ m, dia: d, real: e.total, ritmo: r.ritmo, padrao: r.padrao, eR: (r.ritmo - e.total) / e.total, eP: (r.padrao - e.total) / e.total }); }
     }
     if (!out.length) return null;
-    const mape = (k) => avg(out.map((x) => Math.abs(x[k]))), por = dias.map((d) => { const o = out.filter((x) => x.dia === d); return { dia: d, n: o.length, ritmo: o.length ? avg(o.map((x) => Math.abs(x.eR))) : null, ajustada: o.length ? avg(o.map((x) => Math.abs(x.eA))) : null }; });
-    const mR = mape('eR'), mA = mape('eA');
-    return { linhas: out, meses: [...new Set(out.map((x) => x.m))], mapeRitmo: mR, mapeAjustada: mA, vies: { ritmo: avg(out.map((x) => x.eR)), ajustada: avg(out.map((x) => x.eA)) }, por, melhor: mA < mR ? 'ajustada' : 'ritmo' };
+    const mape = (k) => avg(out.map((x) => Math.abs(x[k]))), por = dias.map((d) => { const o = out.filter((x) => x.dia === d); return { dia: d, n: o.length, ritmo: o.length ? avg(o.map((x) => Math.abs(x.eR))) : null, padrao: o.length ? avg(o.map((x) => Math.abs(x.eP))) : null }; });
+    return { linhas: out, meses: [...new Set(out.map((x) => x.m))], mapeRitmo: mape('eR'), mapePadrao: mape('eP'), vies: { ritmo: avg(out.map((x) => x.eR)), padrao: avg(out.map((x) => x.eP)) }, por };
+  }
+  /* projeção do mês INTEIRO: refaz a projeção todo dia, do dia 8 ao último dia com dados (mês fechado: até o penúltimo), e resume em média, mínimo e máximo */
+  function projecaoMesInteiro(M, m) {
+    const e = M.ext && M.ext[m]; if (!e) return null;
+    const ultimo = e.dias >= daysIn(m) ? daysIn(m) - 1 : Math.max(...Object.keys(e.porDia).map(Number)), vals = [];
+    for (let d = 8; d <= ultimo; d++) { const q = projecaoMes(M, m, d); if (q) vals.push(q.pad); }
+    return vals.length ? { m, n: vals.length, media: avg(vals), min: Math.min(...vals), max: Math.max(...vals), de: 8, ate: ultimo } : null;
+  }
+  /* trajetória acumulada projetada: do dia atual até o fim do mês, seguindo a curva média de entrada; termina no valor projetado */
+  function trajetoria(v, total) {
+    if (!v || !v.curva || total == null) return [];
+    const c0 = v.curva[v.dia - 1], c1 = v.curva[v.diasMes - 1], out = [];
+    for (let d = v.dia; d <= v.diasMes; d++) out.push({ d, v: v.arr + (total - v.arr) * (c1 > c0 ? (v.curva[d - 1] - c0) / (c1 - c0) : 1) });
+    return out;
   }
 
-  /* método com menor erro médio no teste retroativo, olhando o dia testado mais próximo do dia atual */
-  function metodoPara(bt, dia) {
-    if (!bt || !bt.por.length) return 'ritmo';
-    const p = bt.por.filter((x) => x.n && x.ritmo != null && x.ajustada != null).sort((a, b) => Math.abs(a.dia - dia) - Math.abs(b.dia - dia))[0];
-    return p ? (p.ajustada < p.ritmo ? 'ajustada' : 'ritmo') : 'ritmo';
-  }
   /* ---------------- análises de PJ por mês escolhido (inclui o mês em andamento) ---------------- */
   function pjPorMes(M, m) {
     const atipicos = [], mudaDia = [];
@@ -952,5 +973,5 @@
     return L;
   }
 
-  return { F, U: { num, ymd, ym, addM, daysIn, wd, nextBD, sum, avg, div, norm }, build, analyze, diagnostico, bridgePJ, cruzar, pearson, analisaCobranca, pjPorMes, zerosDiff, mesesComPagamento, projecaoMes, backtestProjecao, metodoPara };
+  return { F, U: { num, ymd, ym, addM, daysIn, wd, nextBD, sum, avg, div, norm }, build, analyze, diagnostico, bridgePJ, cruzar, pearson, analisaCobranca, pjPorMes, zerosDiff, mesesComPagamento, projecaoMes, projecaoMesInteiro, backtestProjecao, trajetoria };
 });
