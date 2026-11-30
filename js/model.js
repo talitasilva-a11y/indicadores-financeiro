@@ -142,7 +142,7 @@
     const L = (raw || []).map(normRow).map((r) => ({
       tipo: up(r.tipo), entrada: ymd(r.entrada), atraso: num(r.atrasoentrada), valor: num(r.valor) || 0, canal: String(r.canal == null ? '' : r.canal).trim(),
       contato: ymd(r.contato), ok: num(r.codigook) === 1, pagou: ymd(r.pagou), valorPago: num(r.valorpago), dEnt: num(r.diasentrada), dCon: num(r.diascontato),
-      canalPagou: String(r.canalpagou == null ? '' : r.canalpagou).trim(), ate: ymd(r.observadoate),
+      canalPagou: String(r.canalpagou == null ? '' : r.canalpagou).trim(), ate: ymd(r.observadoate), spc: num(r.nospc) === 1, canc: num(r.cancelado) === 1, cont: num(r.contingente) === 1, temMarcas: r.nospc != null,
     })).filter((r) => r.entrada && (r.tipo === 'PF' || r.tipo === 'PJ'));
     if (!L.length) return null;
     const ate = L.map((r) => r.ate).filter(Boolean).sort().pop() || L.map((r) => r.entrada).sort().pop();
@@ -183,8 +183,16 @@
     }).filter((r) => r.n > 0);
     const dias = [...new Set(pf.map((r) => r.entrada))].sort();
     const porDia = dias.map((d) => { const rr = pf.filter((r) => r.entrada === d), g = seg(rr, 'entrada'); return { d, n: g.n, comCod: g.comCod, pagos: g.pagos, naoPagos: g.comCod - g.pagos, pct: g.pct, pct3: dd(d, ate) >= 3 ? g.c3.pct : null, media: g.mediaDias }; });
+    // PF que nunca foram cobrados: quem são e por que (já no SPC, já cancelados, ou nenhuma das duas marcas)
+    let semDet = null;
+    if (sem.length) {
+      const at = sem.map((r) => r.atraso).filter((x) => x != null), q = (f) => sem.filter(f).length;
+      semDet = { n: sem.length, temMarcas: sem.some((r) => r.temMarcas), atrasoMin: at.length ? Math.min(...at) : null, atrasoMax: at.length ? Math.max(...at) : null, acima180: q((r) => r.atraso > 180), valor: sum(sem, (r) => r.valor), entradas: [...new Set(sem.map((r) => r.entrada))].sort(),
+        comCod: q((r) => r.ok), pagos: q((r) => r.ok && r.pagou), spc: q((r) => r.spc), canc: q((r) => r.canc), cont: q((r) => r.cont), ambos: q((r) => r.spc && r.canc), soSpc: q((r) => r.spc && !r.canc), soCanc: q((r) => r.canc && !r.spc), nenhum: q((r) => !r.spc && !r.canc),
+        f1: q((r) => r.atraso >= 181 && r.atraso <= 270), f2: q((r) => r.atraso > 270), f0: q((r) => r.atraso != null && r.atraso <= 180) };
+    }
     const out = { ate, inicio: L.map((r) => r.entrada).sort()[0], total: L.length, semCod: L.filter((r) => !r.ok).length, pf: seg(pf, 'entrada'), pj: seg(pj, 'entrada'),
-      contatados: seg(cont, 'contato'), semContato: seg(sem, 'entrada'), canais, grupos: grupos.map((x) => ({ k: x.k, label: x.label })), dist, porAtraso, ultCobranca, porDia };
+      contatados: seg(cont, 'contato'), semContato: seg(sem, 'entrada'), semDet, canais, grupos: grupos.map((x) => ({ k: x.k, label: x.label })), dist, porAtraso, ultCobranca, porDia };
     if (Q) {
       if (out.semCod) Q.push({ nivel: 'info', texto: `Cobrança: ${out.semCod} de ${out.total} clientes da lista de inadimplentes não têm código identificável (nome não bate com a VOZ nem com a ARRECADAÇÃO DETALHADA) e ficam fora das taxas de pagamento.` });
       Q.push({ nivel: 'info', texto: `Cobrança: pagamentos observados até ${F.data(ate)}; quem entrou na lista há poucos dias ainda não teve tempo de pagar (por isso as taxas por prazo usam só clientes com acompanhamento completo).` });

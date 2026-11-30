@@ -57,6 +57,9 @@ Em qualquer modo dá para incluir o cruzamento escolhido na página *Ritmo e cru
 - **Cards de indicador:** o valor grande é o do mês mais recente com dado oficial (ou o mês vigente, quando há acumulado do extrato), com a variação contra o mês anterior, o total do período e a média mensal. O **mês vigente** (ex.: novembro) mostra o acumulado do extrato, a comparação com o mês anterior no mesmo dia e a projeção de fechamento pela curva média dos meses completos.
 - **Ticket das novas vendas:** mensalidade e instalação ficam **separadas** para PF e PJ (nunca somadas). A coluna `ticket_pf`/`ticket_pj` da planilha, que soma instalação e mensalidade, não é usada.
 - **Pico de cancelamentos:** mês com pelo menos 2× a média dos outros meses (e 50 placas a mais). Se um cliente concentra 30% ou mais, ele é destacado; senão, o destaque mostra o motivo, o plano e a cidade que mais pesam.
+- **PF sem cobrança:** cada cliente da `SITE_COBRANCA` traz três marcas anônimas (`no_spc`, `cancelado`, `contingente`), calculadas pelo nome na hora de gerar a aba (o nome nunca sai). A página *Cobrança* usa isso para explicar quem não foi cobrado: já no SPC, já cancelado, ou sem nenhuma das duas marcas.
+- **Contingentes (cards):** os cancelamentos por contingência se dividem em *pagaram a dívida*, *reativaram* e *sem pagamento depois* (somam o total). Dívida estimada = recuperada + sem recuperação.
+- **Cartão e boleto:** vêm sempre da aba EXTRATO (soma diária), inclusive no mês em andamento.
 - **A data do pagamento é a do crédito no extrato**: quem paga num dia pode ser creditado no seguinte, então prazos de 0 a 3 dias podem incluir pagamentos feitos antes da cobrança.
 - **Avisos de qualidade:** mensalidade zero em cancelamento de **POC** não é erro.
 

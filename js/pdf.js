@@ -22,7 +22,8 @@
   function planoResumido(ctx, opts) {
     const plan = [];
     for (const sec of ctx.R.sections.filter((x) => x.resumo)) {
-      const items = sec.items.filter((i) => i.res).map((i) => (i.type === 'kpis' ? { ...i, perRow: Math.min(Math.max(i.items.length, 1), 7), h: 27 } : i.type === 'chart' ? { ...i, maxH: 56 } : i.type === 'bullets' ? { ...i, cell: true } : i.type === 'table' ? { ...i, cell: true, rows: i.rows.slice(0, 6) } : i));
+      const nCel = sec.items.filter((i) => i.res && (i.type === 'chart' || i.type === 'bullets' || i.type === 'table')).length, uma = nCel <= 2, esc = uma ? 1.3 : 0.78, maxH = uma ? 100 : 56; // uma única linha de blocos na página: gráficos mais altos
+      const items = sec.items.filter((i) => i.res).map((i) => (i.type === 'kpis' ? { ...i, perRow: Math.min(Math.max(i.items.length, 1), 7), h: 27 } : i.type === 'chart' ? { ...i, maxH, escala: esc } : i.type === 'bullets' ? { ...i, cell: true } : i.type === 'table' ? { ...i, cell: true, rows: i.rows.slice(0, 6) } : i));
       plan.push({ title: sec.title, items });
     }
     const ci = achaItem(ctx.R, 'cruzamentos', 'insights');
@@ -112,7 +113,7 @@
       /* --- células da grade (gráfico, painel, tabela) --- */
       const prepChart = async (it, cw, custom) => {
         const tmp = document.createElement('div'); tmp.style.cssText = 'position:absolute;left:-10000px;top:0;width:640px'; document.body.append(tmp);
-        let img = null; try { C.setEscala(0.78); (custom || it.draw)(tmp); img = await C.toImg(tmp, 2); } catch (e) { console.error(e); } C.setEscala(1); tmp.remove();
+        let img = null; try { C.setEscala(it.escala || 0.78); (custom || it.draw)(tmp); img = await C.toImg(tmp, 2); } catch (e) { console.error(e); } C.setEscala(1); tmp.remove();
         const tit = it.title ? 6 : 0, leg = it.legenda ? 4 : 0, nota = it.nota ? 4 : 0;
         if (!img) return { h: 14, draw: (x, yy) => { card(x, yy, cw, 14); doc.setFont(FN, 'italic'); doc.setFontSize(7); doc.setTextColor(...COR.cinza); doc.text('Gráfico indisponível (valores nas tabelas da seção).', x + 3, yy + 8); } };
         let iw = cw - 6, ih = iw * img.h / img.w; const maxH = it.maxH; if (maxH && ih > maxH) { ih = maxH; iw = ih * img.w / img.h; }
