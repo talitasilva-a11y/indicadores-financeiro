@@ -177,7 +177,8 @@
     const L = o.line, stacked = o.stacked || o.pct100, tot = (r) => S.reduce((a, s) => a + (r[s.key] || 0), 0);
     const val = (r, s) => (o.pct100 ? (tot(r) ? (r[s.key] || 0) / tot(r) : 0) : r[s.key]);
     const fmt = o.pct100 ? F.pct0 || ((v) => Math.round(v * 100) + '%') : o.fmt, fl = o.fmtLabel || (o.pct100 ? fmt : ft);
-    const hi = o.pct100 ? 1 : d3.max(rows, (r) => (stacked ? d3.sum(S, (s) => Math.max(0, r[s.key] || 0)) : d3.max(S, (s) => r[s.key] || 0))) || 1;
+    const P = o.line2; // linha extra no eixo principal (ex.: projeção de cada mês)
+    const hi = o.pct100 ? 1 : Math.max(d3.max(rows, (r) => (stacked ? d3.sum(S, (s) => Math.max(0, r[s.key] || 0)) : d3.max(S, (s) => r[s.key] || 0))) || 1, P ? d3.max(rows, (r) => r[P.key]) || 0 : 0);
     const loV = o.pct100 || stacked ? 0 : Math.min(0, d3.min(rows, (r) => d3.min(S, (s) => r[s.key] || 0)));
     const y0 = d3.scaleLinear([loV, hi], [0, 1]).nice(4), cats = rows.map((r) => r.x), ticks = y0.ticks(4);
     const lv = L ? rows.map((r) => r[L.key]).filter((v) => v != null && !isNaN(v)) : [];
@@ -229,6 +230,14 @@
       svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (r) => x(r.x) + x.bandwidth() / 2).attr('cy', (r) => yr(r[L.key])).attr('r', 3.4).attr('fill', '#fff').attr('stroke', col).attr('stroke-width', 2);
       linhaBloq = amostraLinha(pts.map((r) => [x(r.x) + x.bandwidth() / 2, yr(r[L.key])]), 4);
     }
+    if (P) {
+      const pp = rows.filter((r) => r[P.key] != null && !isNaN(r[P.key])), col = P.color || PAL.grafite, pts2 = pp.map((r) => [x(r.x) + x.bandwidth() / 2, y(r[P.key])]);
+      if (pp.length) {
+        svg.append('path').datum(pp).attr('d', d3.line().x((r) => x(r.x) + x.bandwidth() / 2).y((r) => y(r[P.key])).curve(d3.curveMonotoneX)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2).attr('stroke-dasharray', '5 4');
+        svg.append('g').selectAll('circle').data(pp).join('circle').attr('cx', (r) => x(r.x) + x.bandwidth() / 2).attr('cy', (r) => y(r[P.key])).attr('r', 3).attr('fill', col);
+        linhaBloq = linhaBloq.concat(amostraLinha(pts2, 4));
+      }
+    }
     if (showTot && Lb.length) {
       const bounds = { l: 0, r: yr ? W - m.r + 4 : W, t: 0, b: H2 - m.b + (hasNeg ? need : 0) };
       const eixo = y.ticks(4).map((t) => ({ l: m.l - 8 - String(fmt(t)).length * 6, r: m.l - 6, t: y(t) - 8, b: y(t) + 8 }));
@@ -242,6 +251,7 @@
       .on('pointermove', (ev, r) => {
         const [px, py] = d3.pointer(ev, svg.node()); const lines = S.map((s, i) => [s.label, (r[s.key] == null && o.parcial && r[o.parcial] ? 'ainda não lançado' : ft(r[s.key])) + (o.pct100 && tot(r) ? ' (' + fmt(val(r, s)) + ')' : ''), colOf(r, s, i)]);
         if (stacked && S.length > 1 && !o.pct100) lines.push(['Total', ft(tot(r)), PAL.grafite]);
+        if (P) lines.push([P.label, r[P.key] != null && !isNaN(r[P.key]) ? (P.fmtTip || ft)(r[P.key]) : 'sem histórico para projetar', P.color || PAL.grafite]);
         if (L) lines.push([L.label, r[L.key] != null && !isNaN(r[L.key]) ? (L.fmtTip || L.fmt || String)(r[L.key]) : (o.parcial && r[o.parcial] ? 'ainda não lançada (mês em andamento)' : 'sem dado'), L.color || PAL.laranja]);
         tip.show(px * (el.clientWidth || W) / W, py, xl(r.x) + (o.parcial && r[o.parcial] ? ' (em andamento)' : ''), lines);
       })
