@@ -274,7 +274,7 @@
     // o mês em andamento (extrato até antes do último dia) NÃO entra nos meses fechados: aparece só como "mês vigente"
     if (vigente) {
       vigente.parcial = vigente.dia < vigente.diasMes; vigente.fat = fin[vigente.m] ? fin[vigente.m].fat : null;
-      if (vigente.parcial && fin[vigente.m]) { delete fin[vigente.m]; months = months.filter((m) => m !== vigente.m); }
+      if (vigente.parcial && fin[vigente.m]) { vigente.finRow = fin[vigente.m]; delete fin[vigente.m]; months = months.filter((m) => m !== vigente.m); }
     }
     for (const m of months) {
       const e = ext[m]; if (!e) continue;
@@ -715,7 +715,8 @@
     A.serie = ms.map((m) => { const f = M.fin[m]; acc += f.arr; return mkRow(m, f, acc); });
     // mês em andamento: mesmos campos, só o que já existe (arrecadação do extrato, cancelamentos, instalações, descontos...); o resto fica em branco
     const vg = M.vigente, gm = vg && M.grupoMes[vg.m] ? M.grupoMes[vg.m] : {};
-    A.parcial = vg && vg.parcial ? { ...mkRow(vg.m, { fat: vg.fat, arr: vg.arr, inadInicial: null, recuperado: null, inadAberto: null, pf: null, pj: null, outrosPj: null, grupo: gm.grupo == null ? null : gm.grupo, brisanet: gm.brisanet == null ? null : gm.brisanet, sl: gm.sl == null ? null : gm.sl, j4: gm.j4 == null ? null : gm.j4, boleto: vg.boleto, cartao: vg.cartao, inadPf: null, inadPj: null }, null), _parcial: true } : null;
+    const fr = (vg && vg.finRow) || {};
+    A.parcial = vg && vg.parcial ? { ...mkRow(vg.m, { fat: vg.fat, arr: vg.arr, inadInicial: fr.inadInicial == null ? null : fr.inadInicial, recuperado: fr.recuperado == null ? null : fr.recuperado, inadAberto: fr.inadAberto == null ? null : fr.inadAberto, pf: null, pj: null, outrosPj: null, grupo: gm.grupo == null ? null : gm.grupo, brisanet: gm.brisanet == null ? null : gm.brisanet, sl: gm.sl == null ? null : gm.sl, j4: gm.j4 == null ? null : gm.j4, boleto: vg.boleto, cartao: vg.cartao, inadPf: fr.inadPf == null ? null : fr.inadPf, inadPj: fr.inadPj == null ? null : fr.inadPj }, null), _parcial: true } : null;
     const dUteis = (m) => { let n = 0; for (let d = 1; d <= daysIn(m); d++) { const iso = `${m}-${String(d).padStart(2, '0')}`, w = wd(iso); if (w !== 0 && w !== 6 && !M.hol.has(iso)) n++; } return n; };
     A.serie.forEach((s, i) => { s.diasUteis = dUteis(s.m); s.arrDiaUtil = s.arr / s.diasUteis; s.varDiaUtil = i > 0 ? div(s.arrDiaUtil - A.serie[i - 1].arrDiaUtil, A.serie[i - 1].arrDiaUtil) : null; });
     A.trimestres = [];
