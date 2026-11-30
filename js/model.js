@@ -653,9 +653,10 @@
       if (b <= 0 && a <= 0) continue;
       const row = { cod: c.cod, nome: c.nome, tags: c.tags, hab: c.hab, diaMin: c.diaMin, diaMax: c.diaMax, ultimo: c.ultimoPag, base: b, atual: a, delta: a - b };
       if (b > 0 && a <= 0) {
-        const lastA = atualMs[atualMs.length - 1], later = M.months.filter((m) => m > lastA), v = later.find((m) => (c.byM[m] || 0) > 0);
-        row.voltouEm = v || null;
-        row.sit = !later.length ? 'Sem pagamento no último mês (pode pagar depois)' : v ? 'Voltou a pagar em ' + F.mes(v) : 'Não voltou até ' + F.mes(M.months[M.months.length - 1]);
+        // meses seguintes: os fechados e também o mês em andamento (o cliente pode já ter pago nele)
+        const lastA = atualMs[atualMs.length - 1], todos = M.parcial ? M.months.concat([M.parcial]) : M.months, later = todos.filter((m) => m > lastA), v = later.find((m) => (c.byM[m] || 0) > 0), fim = todos[todos.length - 1], emAnd = M.parcial && fim === M.parcial;
+        row.voltouEm = v || null; row.voltouAndamento = !!(v && M.parcial === v);
+        row.sit = !later.length ? 'Sem pagamento no último mês (pode pagar depois)' : v ? 'Voltou a pagar em ' + F.mes(v) + (M.parcial === v ? ' (mês em andamento)' : '') : emAnd ? `Sem pagamento até agora em ${F.mes(fim)} (mês em andamento, pode pagar depois)` : 'Não voltou até ' + F.mes(fim);
       }
       if (b > 0 && a <= 0) out.parou.push(row); else if (b <= 0 && a > 0) out.novo.push(row); else if (a > b) out.mais.push(row); else if (a < b) out.menos.push(row); else out.igual++;
     }
@@ -723,7 +724,8 @@
     // mês em andamento: mesmos campos, só o que já existe (arrecadação do extrato, cancelamentos, instalações, descontos...); o resto fica em branco
     const vg = M.vigente, gm = vg && M.grupoMes[vg.m] ? M.grupoMes[vg.m] : {};
     const fr = (vg && vg.finRow) || {};
-    A.parcial = vg && vg.parcial ? { ...mkRow(vg.m, { fat: vg.fat, arr: vg.arr, inadInicial: fr.inadInicial == null ? null : fr.inadInicial, recuperado: fr.recuperado == null ? null : fr.recuperado, inadAberto: fr.inadAberto == null ? null : fr.inadAberto, pf: null, pj: null, outrosPj: null, grupo: gm.grupo == null ? null : gm.grupo, brisanet: gm.brisanet == null ? null : gm.brisanet, sl: gm.sl == null ? null : gm.sl, j4: gm.j4 == null ? null : gm.j4, boleto: vg.boleto, cartao: vg.cartao, inadPf: fr.inadPf == null ? null : fr.inadPf, inadPj: fr.inadPj == null ? null : fr.inadPj }, null), _parcial: true } : null;
+    const pgD = (tp) => (vg ? sum(M.pay.filter((p) => p.m === vg.m && p.tipo === tp && p.v > 0), (p) => p.v) : null), pfD = pgD('PF'), pjD = pgD('PJ');
+    A.parcial = vg && vg.parcial ? { ...mkRow(vg.m, { fat: vg.fat, arr: vg.arr, inadInicial: fr.inadInicial == null ? null : fr.inadInicial, recuperado: fr.recuperado == null ? null : fr.recuperado, inadAberto: fr.inadAberto == null ? null : fr.inadAberto, pf: pfD, pj: pjD, outrosPj: gm.grupo != null && pjD != null ? Math.max(0, pjD - gm.grupo) : null, grupo: gm.grupo == null ? null : gm.grupo, brisanet: gm.brisanet == null ? null : gm.brisanet, sl: gm.sl == null ? null : gm.sl, j4: gm.j4 == null ? null : gm.j4, boleto: vg.boleto, cartao: vg.cartao, inadPf: fr.inadPf == null ? null : fr.inadPf, inadPj: fr.inadPj == null ? null : fr.inadPj }, null), _parcial: true } : null;
     const dUteis = (m) => { let n = 0; for (let d = 1; d <= daysIn(m); d++) { const iso = `${m}-${String(d).padStart(2, '0')}`, w = wd(iso); if (w !== 0 && w !== 6 && !M.hol.has(iso)) n++; } return n; };
     A.serie.forEach((s, i) => { s.diasUteis = dUteis(s.m); s.arrDiaUtil = s.arr / s.diasUteis; s.varDiaUtil = i > 0 ? div(s.arrDiaUtil - A.serie[i - 1].arrDiaUtil, A.serie[i - 1].arrDiaUtil) : null; });
     A.trimestres = [];
