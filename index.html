@@ -32,9 +32,7 @@
       </div>
       <button id="btn-atualizar" type="button" class="chip chip-sec" title="Ler os dados novamente">Atualizar dados</button>
     </div>
-    <nav class="nav" aria-label="Seções">
-      <a href="#resumo">Resumo</a><a href="#anual">Visão anual</a><a href="#participacao">Grupo Brisanet e SVA</a><a href="#pj">Clientes PJ</a><a href="#pf">Pessoa física</a><a href="#contingentes">Contingentes</a><a href="#carteira">Carteira</a><a href="#permanencia">Permanência e CLV</a><a href="#outros">Descontos, perdas e SPC</a><a href="#ritmo">Ritmo do mês</a><a href="#cruzamentos">Cruzamentos</a><a href="#qualidade">Dados</a>
-    </nav>
+    <nav class="tabs" id="tabs" aria-label="Páginas do painel"></nav>
   </div>
 </header>
 <main class="miolo">
@@ -46,8 +44,8 @@
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-tit">
     <h2 id="modal-tit">Gerar relatório em PDF</h2>
     <p class="modal-sub">Período: <b id="rel-periodo">-</b></p>
-    <label class="opt"><input type="radio" name="rel-modo" value="executivo" checked><span><b>Executivo</b> (3 a 5 páginas): principais indicadores, o que mudou e por quê, gráficos, clientes PJ, contingentes, cruzamentos e pontos de atenção.</span></label>
-    <label class="opt"><input type="radio" name="rel-modo" value="completo"><span><b>Completo</b>: todas as seções, gráficos e tabelas do site.</span></label>
+    <label class="opt"><input type="radio" name="rel-modo" value="executivo" checked><span><b>Executivo</b> (5 páginas de painel, em paisagem): visão geral com indicadores e gráficos, clientes PJ, contingentes, carteira e perdas, e leitura dos cruzamentos.</span></label>
+    <label class="opt"><input type="radio" name="rel-modo" value="completo"><span><b>Completo</b>: todas as páginas do painel, com gráficos e tabelas.</span></label>
     <label class="opt"><input type="radio" name="rel-modo" value="personalizado"><span><b>Personalizado</b>: você escolhe as seções.</span></label>
     <div id="rel-custom" class="rel-custom" hidden>
       <div id="rel-secoes" class="rel-secoes"></div>

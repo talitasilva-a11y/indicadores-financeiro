@@ -1,6 +1,6 @@
 # Indicadores financeiros – Agility Soluções (Contas a Receber)
 
-Site estático (HTML + JavaScript) com visão anual, clientes PJ, pessoa física, contingentes, carteira, permanência e CLV, cruzamentos com leitura automática e **relatório em PDF** (executivo, completo ou personalizado).
+Painel (dashboard) estático em HTML + JavaScript, organizado em páginas por abas: visão geral, Grupo Brisanet e SVA, clientes PJ, pessoa física, contingentes, carteira, permanência e CLV, descontos/perdas/SPC, ritmo do mês, cruzamentos e dados. Cada página tem indicadores com minigráfico, gráficos em grade e tabelas que abrem em "Ver tabela". O botão de **relatório em PDF** gera páginas de painel em paisagem.
 
 ## 1. Publicar no GitHub (passo a passo)
 
@@ -47,8 +47,8 @@ As duas opções fazem o mesmo tratamento: máscara de nomes, permanência, conf
 
 ## 3. Relatório em PDF
 O botão **Gerar relatório em PDF** abre uma janela:
-- **Executivo** (3 a 5 páginas): principais indicadores, o que mudou e por quê, gráfico de arrecadação, clientes PJ (5 maiores de cada grupo), contingentes, cruzamentos mais relevantes e pontos de atenção.
-- **Completo**: todas as seções, gráficos e tabelas.
+- **Executivo** (5 páginas de painel em paisagem): visão geral (indicadores com minigráfico, gráficos, o que mudou e pontos de atenção), clientes PJ, contingentes, carteira/descontos/perdas e leitura dos cruzamentos.
+- **Completo**: todas as páginas do painel, com gráficos e tabelas.
 - **Personalizado**: você marca as seções e escolhe se quer as tabelas de apoio.
 
 Em qualquer modo dá para incluir o cruzamento escolhido na seção **Cruzamentos e leitura** (dois indicadores comparados em índice base 100, com a leitura).

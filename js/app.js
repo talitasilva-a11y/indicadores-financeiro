@@ -45,7 +45,8 @@
     const tb = h('tbody');
     if (!rows.length) tb.append(h('tr', null, h('td', { colspan: cols.length, class: 'vazio', text: o.vazio || 'Nenhum registro no período.' })));
     rows.forEach((r) => tb.append(h('tr', null, cols.map((c) => { const t = c.f(r); const cl = [c.n ? 'n' : '', c.tone ? 'tone-' + c.tone(r) : '', c.cls || ''].join(' ').trim(); return h('td', { class: cl }, c.node ? c.node(r) : (t == null ? '-' : t)); }))));
-    const body = h('div', { class: 'tw' }, h('table', { class: 'tab' }, thead, tb));
+    const tabela = h('div', { class: 'tw' }, h('table', { class: 'tab' }, thead, tb));
+    const body = rows.length > (o.max || 8) ? h('details', { class: 'tabdet' }, h('summary', { text: `Ver tabela (${rows.length} linhas)` }), tabela) : tabela;
     S.rs.items.push({ type: 'table', title, head: cols.map((c) => c.h), rows: rows.map((r) => cols.map((c) => { const t = c.p ? c.p(r) : c.f(r); return t == null ? '-' : String(t); })), align: cols.map((c) => (c.n ? 'right' : 'left')), nota: o.nota });
     return card(title, body, o.nota, o.cls);
   }
@@ -56,10 +57,20 @@
   }
   function note(S, str) { S.rs.items.push({ type: 'text', text: str, estilo: 'nota' }); return h('p', { class: 'nota blk', text: str }); }
 
-  /* KPIs */
+  /* KPIs em formato de painel: valor, variação e minigráfico mensal */
+  function sparkSvg(arr) {
+    if (!arr) return null; const ok = arr.filter((x) => x != null && isFinite(x)); if (ok.length < 2) return null;
+    const lo = Math.min(...ok), hi = Math.max(...ok), W = 84, H = 26, p = 3, n = arr.length, ns = 'http://www.w3.org/2000/svg';
+    const xs = (i) => p + (i * (W - 2 * p)) / Math.max(1, n - 1), ys = (v) => (hi === lo ? H / 2 : H - p - ((v - lo) / (hi - lo)) * (H - 2 * p));
+    let d = ''; let last = null; arr.forEach((v, i) => { if (v == null || !isFinite(v)) return; d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1); last = [xs(i), ys(v)]; });
+    const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('class', 'spark');
+    const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#7063F0'); path.setAttribute('stroke-width', '2'); svg.append(path);
+    if (last) { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', last[0]); c.setAttribute('cy', last[1]); c.setAttribute('r', '2.6'); c.setAttribute('fill', '#FF7029'); svg.append(c); }
+    return svg;
+  }
   function kpiGrid(S, items, title) {
     const g = h('div', { class: 'kpis' });
-    items.forEach((k) => g.append(h('div', { class: 'kpi' }, h('div', { class: 'kpi-l', text: k.l }), h('div', { class: 'kpi-v', text: k.v }), h('div', { class: 'kpi-s ' + (k.t || 'neu'), text: k.s || '' }))));
+    items.forEach((k) => g.append(h('div', { class: 'kpi' }, h('div', { class: 'kpi-l', text: k.l }), h('div', { class: 'kpi-main' }, h('div', { class: 'kpi-v', text: k.v }), sparkSvg(k.spark)), h('div', { class: 'kpi-s ' + (k.t || 'neu'), text: k.s || '' }))));
     S.rs.items.push({ type: 'kpis', title, items });
     return g;
   }
@@ -73,7 +84,7 @@
     const k = A.k, a = dRel('arr', 1), f = dRel('fat', 1), ini = dRel('inadIni', -1);
     const e = dPP('efic', 1), i = dPP('inadIniPct', -1), r = dPP('recupPct', 1), ab = dPP('inadAbPct', -1), g = dPP('grupoPct', 1), p = dPP('pfPct', 1), pj = dPP('pjPct', 1), s = dPP('svaPct', 1), ch = dPP('churn', -1);
     const ca = dRel('cancel', -1), ins = dRel('inst', 1), j = (...x) => x.filter(Boolean).join(' · ');
-    S.sec.append(kpiGrid(S, [
+    const itensK = [
       { l: 'Arrecadação (extrato)', v: F.brl(k.arr), s: j(`Média mensal ${F.brl(k.media)}`, a.s), t: a.t }, { l: 'Faturamento', v: F.brl(k.fat), s: j(`Média mensal ${F.brl(k.fat / A.n)}`, f.s), t: f.t },
       { l: 'Inadimplência inicial', v: F.brl(k.inadIni), s: j(`Média mensal ${F.brl(k.inadIni / A.n)}`, `${F.pct(k.inadIniPct)} do faturamento`, ini.s), t: ini.t },
       { l: 'Arrecadado / faturado', v: F.pct(k.efic), s: e.s, t: e.t },
@@ -84,10 +95,12 @@
       { l: 'Cancelamentos', v: F.n(k.cancel), s: j('cada linha da aba é um equipamento', ca.s), t: ca.t }, { l: 'Instalações', v: F.n(k.inst), s: ins.s, t: ins.t },
       { l: 'Churn médio mensal', v: F.pct2(k.churn), s: ch.s, t: ch.t },
       { l: 'Contingentes cancelados (clientes)', v: F.n(A.cont.clientes), s: `${F.n(A.cont.episodios)} cancelamentos · ${F.n(A.cont.estoqueFim == null ? 0 : A.cont.estoqueFim)} em carteira no fim do período` },
-    ]));
+    ];
+    const SP = { 'Arrecadação (extrato)': 'arr', Faturamento: 'fat', 'Inadimplência inicial': 'inadIni', 'Arrecadado / faturado': 'efic', 'Recuperado depois': 'recup', 'Inadimplência em aberto': 'inadAb', 'PJ (todos os clientes)': 'pjPct', 'Pessoa física': 'pfPct', 'Grupo Brisanet': 'grupoPct', 'SVA (Rosa Master)': 'svaPct', Cancelamentos: 'cancel', Instalações: 'inst', 'Churn médio mensal': 'churn' };
+    itensK.forEach((k) => { if (SP[k.l]) k.spark = A.serie.map((x) => x[SP[k.l]]); else if (k.l.startsWith('Contingentes')) k.spark = A.contSerie.map((c) => c.episodios); });
+    S.sec.append(kpiGrid(S, itensK));
     if (A.cmp && A.cmp.aviso) S.sec.append(note(S, A.cmp.aviso));
-    S.sec.append(text(S, diagnostico(M, A), 'Por que a arrecadação variou'));
-    S.sec.append(text(S, A.atencao.length ? A.atencao.map((x) => `${x.nivel === 'alto' ? 'Alto' : x.nivel === 'médio' ? 'Médio' : 'Baixo'}: ${x.texto}`) : ['Nenhum ponto de atenção automático para o período.'], 'Pontos de atenção'));
+    S.sec.append(h('div', { class: 'grid2' }, text(S, diagnostico(M, A), 'Por que a arrecadação variou'), text(S, A.atencao.length ? A.atencao.map((x) => `${x.nivel === 'alto' ? 'Alto' : x.nivel === 'médio' ? 'Médio' : 'Baixo'}: ${x.texto}`) : ['Nenhum ponto de atenção automático para o período.'], 'Pontos de atenção')));
     return S;
   }
 
@@ -400,14 +413,31 @@
     return S;
   }
 
+  /* ---------- páginas do painel ---------- */
+  const PAGINAS = [
+    { id: 'visao', t: 'Visão geral', s: ['resumo', 'anual'] }, { id: 'participacao', t: 'Grupo Brisanet e SVA', s: ['participacao'] }, { id: 'pj', t: 'Clientes PJ', s: ['pj'] },
+    { id: 'pf', t: 'Pessoa física', s: ['pf'] }, { id: 'contingentes', t: 'Contingentes', s: ['contingentes'] }, { id: 'carteira', t: 'Carteira', s: ['carteira'] },
+    { id: 'permanencia', t: 'Permanência e CLV', s: ['permanencia'] }, { id: 'outros', t: 'Descontos, perdas e SPC', s: ['outros'] }, { id: 'ritmo', t: 'Ritmo do mês', s: ['ritmo'] },
+    { id: 'cruzamentos', t: 'Cruzamentos', s: ['cruzamentos'] }, { id: 'qualidade', t: 'Dados', s: ['qualidade', 'definicoes'] },
+  ];
+  let paginaAtual = 'visao';
+  function ativaPagina(id, silencioso) {
+    if (!PAGINAS.some((p) => p.id === id)) id = 'visao'; paginaAtual = id;
+    document.querySelectorAll('.pagina').forEach((p) => p.classList.toggle('oculta', p.id !== 'pg-' + id));
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('on', b.dataset.p === id));
+    if (!silencioso) window.scrollTo({ top: 0 });
+  }
+
   /* ---------- montagem ---------- */
   function render() {
     redraw = []; newReport();
     A = analyze(M, de, ate);
     const main = $('#conteudo'); main.replaceChildren();
     const secs = [secResumo(), secAnual(), secParticipacao(), secPJ(), secPF(), secContingentes(), secCarteira(), secPerm(), secOutros(), secRitmo(), secCruzamentos(), secQualidade(), secDefs()];
-    secs.forEach((S) => main.append(S.sec));
+    const byId = Object.fromEntries(secs.map((S) => [S.rs.id, S.sec])), tabs = $('#tabs'); tabs.replaceChildren();
+    PAGINAS.forEach((p) => { const pg = h('div', { class: 'pagina', id: 'pg-' + p.id }); p.s.forEach((id) => byId[id] && pg.append(byId[id])); main.append(pg); const b = h('button', { type: 'button', class: 'tab-btn', text: p.t }); b.dataset.p = p.id; b.addEventListener('click', () => ativaPagina(p.id)); tabs.append(b); });
     secs.forEach((S) => S.pending.forEach((f) => f()));
+    ativaPagina(paginaAtual, true);
     window.__REPORT__ = { R, A, M, de, ate, cfg };
     $('#periodo-texto').textContent = `${F.per(A.ms)}`;
     const t = (window.__DADOS__ && window.__DADOS__._meta && cfg.modo === 'local') ? `Dados gerados em ${window.__DADOS__._meta.gerado_em}` : `Dados lidos em ${new Date().toLocaleString('pt-BR')}`;

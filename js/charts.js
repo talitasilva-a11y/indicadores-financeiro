@@ -7,6 +7,7 @@
   PAL.positivo = PAL.violeta; PAL.negativo = PAL.laranja;
   const SERIES = [PAL.violeta, PAL.laranja, PAL.grafite, PAL.violetaClaro, PAL.laranjaClaro, PAL.cinza];
   const FONT = 'Inter, Arial, sans-serif';
+  let ESC = 1; // fator de altura (o PDF usa gráficos mais baixos)
   const CW = 5.5, LS = 9.5; // largura média de um caractere e tamanho da fonte dos valores
 
   const widthOf = (el) => Math.max(300, el.clientWidth || 640);
@@ -58,7 +59,7 @@
     const cats = rows.map((r) => r.x), showLbl = o.labels !== false;
     const idxLbl = (i) => (o.labelOnly ? o.labelOnly(rows[i], i) : true);
     const maxLen = showLbl ? Math.max(...rows.flatMap((r, i) => (idxLbl(i) ? S.map((s) => (r[s.key] == null ? 0 : fl(r[s.key]).length)) : [0]))) : 0;
-    const H = o.H || 250, ticks = y0.ticks(5), many = S.length > 1;
+    const H = (o.H || 250) * ESC, ticks = y0.ticks(5), many = S.length > 1;
     const labPts = o.labelOnly ? rows.filter((_, i) => idxLbl(i)).length : rows.length;
     const innerEst = widthOf(el) - 70, rot = showLbl && maxLen * CW > (innerEst / Math.max(1, labPts)) * 0.92;
     const need = showLbl ? (rot ? maxLen * CW + 8 : 18) : 0;
@@ -100,7 +101,7 @@
     const maxLen = showLbl ? Math.max(...rows.map((r) => (o.stacked ? lenOf(d3.sum(S, (s) => r[s.key] || 0)) : Math.max(...S.map((s) => lenOf(r[s.key])))))) : 0;
     const rot = showLbl && maxLen * CW > bw * 1.05;
     const need = showLbl ? (rot ? maxLen * CW + 8 : 18) : 0, hasNeg = loV < 0;
-    const H = o.H || 250, H2 = H + need * (hasNeg ? 2 : 1);
+    const H = (o.H || 250) * ESC, H2 = H + need * (hasNeg ? 2 : 1);
     const m = { t: 8 + need, r: 12, b: 26 + (hasNeg ? need : 0), l: left };
     const { svg, W } = base(el, H2, o.label);
     const x = d3.scaleBand(cats, [m.l, W - m.r]).padding(0.25), y = d3.scaleLinear(y0.domain(), [H2 - m.b, m.t]);
@@ -157,7 +158,7 @@
     const ext = bars_.flatMap((b) => (b.total ? [b.b] : [b.a, b.b]));
     let lo = d3.min(ext), hi = d3.max(ext); const pad = (hi - lo) * 0.3 || hi * 0.02 || 1; lo -= pad; hi += pad * 0.4;
     if (o.zero) lo = Math.min(0, lo);
-    const y0 = d3.scaleLinear([lo, hi], [0, 1]).nice(5), H = (o.H || 270) + 14, fmt = o.fmt || F.brlC, m = { t: 26, r: 10, b: 46, l: leftM(y0.ticks(5).map(fmt)) };
+    const y0 = d3.scaleLinear([lo, hi], [0, 1]).nice(5), H = (o.H || 270) * ESC + 14, fmt = o.fmt || F.brlC, m = { t: 26, r: 10, b: 46, l: leftM(y0.ticks(5).map(fmt)) };
     const { svg, W } = base(el, H, o.label);
     const x = d3.scaleBand(bars_.map((b) => b.label), [m.l, W - m.r]).padding(0.25), y = d3.scaleLinear(y0.domain(), [H - m.b, m.t]);
     grid(svg, y, m.l, W - m.r, y.ticks(5), fmt);
@@ -188,5 +189,5 @@
     });
   }
 
-  window.Charts = { PAL, SERIES, line, bars, hbar, waterfall, toImg, toPng: toImg, empty };
+  window.Charts = { PAL, SERIES, line, bars, hbar, waterfall, toImg, toPng: toImg, empty, setEscala: (v) => { ESC = v || 1; } };
 })();
