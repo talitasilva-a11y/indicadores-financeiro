@@ -1,6 +1,6 @@
 # Indicadores financeiros – Agility Soluções (Contas a Receber)
 
-Painel (dashboard) estático em HTML + JavaScript, organizado em páginas por abas: visão geral, Grupo Brisanet e SVA, clientes PJ, pessoa física, contingentes, carteira, cobrança (tempo até pagar por voz e chat), permanência e CLV, descontos/perdas/SPC, ritmo do mês, cruzamentos e dados. Cada página tem indicadores com minigráfico, gráficos em grade e tabelas que abrem em "Ver tabela". O botão de **relatório em PDF** gera páginas de painel em paisagem.
+Painel (dashboard) estático em HTML + JavaScript, organizado em páginas por tema: **Visão geral**, **Receita e segmentos** (PF, PJ, Grupo Brisanet, SVA e ticket das novas vendas), **Clientes PJ**, **Risco e recuperação** (inadimplência, SPC, descontos e equipamentos), **Cobrança** (tempo até pagar por voz e chat), **Contingentes**, **Crescimento e retenção** (instalações, cancelamentos, churn, permanência e CLV), **Ritmo e cruzamentos** (inclui o mês em andamento) e **Dados**. Cada página tem indicadores com minigráfico, gráficos em grade e tabelas que abrem em "Ver tabela". O botão de **relatório em PDF** gera páginas de painel em paisagem.
 
 ## 1. Publicação (GitHub Pages)
 O site é estático e fica no repositório `talitasilva-a11y/indicadores-financeiro`.
@@ -38,12 +38,12 @@ O site lê as abas `SITE_*` publicadas da planilha e se atualiza sozinho. Passo 
 As duas opções fazem o mesmo tratamento: máscara de nomes, permanência, conferência de datas, códigos inválidos, números salvos como texto, cidades com estado divergente e marcação do SPC. Tudo que precisa de correção aparece na seção **Qualidade dos dados** do site, com aba, linha e código.
 
 ## 3. Relatório em PDF
-O botão **Gerar relatório em PDF** abre uma janela:
-- **Executivo** (5 páginas de painel em paisagem): visão geral (indicadores com minigráfico, gráficos, o que mudou e pontos de atenção), clientes PJ, contingentes, carteira/descontos/perdas e leitura dos cruzamentos.
+O botão **Gerar relatório em PDF** (A4 paisagem, mesma fonte e visual do site) abre uma janela:
+- **Resumido**: indicadores, alertas e os principais gráficos de cada tema (visão geral, clientes PJ, risco e recuperação, cobrança, contingentes, crescimento e retenção). O que entra no resumo é definido em `RESUMO`, no `js/app.js`.
 - **Completo**: todas as páginas do painel, com gráficos e tabelas.
 - **Personalizado**: você marca as seções e escolhe se quer as tabelas de apoio.
 
-Em qualquer modo dá para incluir o cruzamento escolhido na seção **Cruzamentos e leitura** (dois indicadores comparados em índice base 100, com a leitura).
+Em qualquer modo dá para incluir o cruzamento escolhido na página *Ritmo e cruzamentos*. A biblioteca do PDF (jsPDF), as logos e a fonte Exo só são carregadas na hora de gerar, para o painel abrir mais leve.
 
 ## 4. Regras usadas
 - **Arrecadação oficial:** soma diária da aba **EXTRATO** (boleto + transferência e cartão). Quando difere da aba FINANCEIRO, o site usa o EXTRATO e avisa na página *Dados*. A aba ARRECADAÇÃO DETALHADA serve só às análises por cliente.
@@ -54,11 +54,23 @@ Em qualquer modo dá para incluir o cruzamento escolhido na seção **Cruzamento
 - **Cores:** roxo = positivo ou melhoria; laranja = negativo ou piora. **Reais** sempre com centavos; só os eixos dos gráficos são abreviados. Médias são sempre médias simples.
 - O site ignora tudo antes de jan/2026.
 - **Cobrança** (página *Cobrança*): para cada cliente da lista de inadimplentes (a partir de 13/11), conta os dias entre a primeira cobrança (voz ou chat) e o primeiro pagamento na ARRECADAÇÃO DETALHADA. O cliente é ligado à lista pelo nome (PF: id da `DISCADOR VOZ`, ou telefone do chat → id da voz); quem não tem código identificável fica fora das taxas. Tudo em **média simples** (nunca mediana). As taxas "em até 3/7 dias" só contam clientes com esse tempo de acompanhamento. O pagamento é atribuído ao canal da última cobrança feita até o dia do pagamento. PJ não passa pelo discador e aparece à parte. A aba `SITE_COBRANCA` é anônima: sem nome, documento nem telefone.
+- **Cards de indicador:** o valor grande é o do mês mais recente com dado oficial (ou o mês vigente, quando há acumulado do extrato), com a variação contra o mês anterior, o total do período e a média mensal. O **mês vigente** (ex.: novembro) mostra o acumulado do extrato, a comparação com o mês anterior no mesmo dia e a projeção de fechamento pela curva média dos meses completos.
+- **Ticket das novas vendas:** mensalidade e instalação ficam **separadas** para PF e PJ (nunca somadas). A coluna `ticket_pf`/`ticket_pj` da planilha, que soma instalação e mensalidade, não é usada.
+- **Pico de cancelamentos:** mês com pelo menos 2× a média dos outros meses (e 50 placas a mais). Se um cliente concentra 30% ou mais, ele é destacado; senão, o destaque mostra o motivo, o plano e a cidade que mais pesam.
 - **A data do pagamento é a do crédito no extrato**: quem paga num dia pode ser creditado no seguinte, então prazos de 0 a 3 dias podem incluir pagamentos feitos antes da cobrança.
 - **Avisos de qualidade:** mensalidade zero em cancelamento de **POC** não é erro.
 
 ## 5. Estrutura
-`index.html` · `css/estilo.css` · `js/config.js` (ajustes) · `js/model.js` (cálculos) · `js/charts.js` · `js/app.js` · `js/pdf.js` · `data/dados.js` · `lib/` (d3, jsPDF) · `assets/` (logos) · `ferramentas/build_dados.py` · `ferramentas/verificar_privacidade.py` · `ferramentas/atualizar-abas-do-site.gs` · `.gitignore`
+`index.html` · `css/estilo.css` · `js/config.js` (ajustes) · `js/model.js` (cálculos) · `js/charts.js` (gráficos em SVG) · `js/app.js` (páginas) · `js/pdf.js` · `js/logos.js` (só no PDF) · `data/dados.js` · `lib/` (d3 mínimo, jsPDF e autotable) · `assets/` (logos e `fonts/` com a Exo) · `ferramentas/build_dados.py` · `ferramentas/verificar_privacidade.py` · `ferramentas/atualizar-abas-do-site.gs` · `ferramentas/d3-minimo/` (como refazer o `lib/d3.min.js`) · `tests/` · `.github/workflows/testes.yml` · `.gitignore`
+
+**Fonte:** Exo, hospedada em `assets/fonts` (licença OFL em `LICENSE-Exo-OFL.txt`); o site não depende do Google Fonts. As TTF são usadas só dentro do PDF.
+
+## Testes
+```
+node --test
+python3 -m unittest discover -s tests
+```
+Os testes cobrem o modelo (EXTRATO, mês vigente, tickets separados, pico de cancelamentos, cobrança), o script do Google Sheets rodado em Node (cabeçalhos, SITE_EXTRATO, SITE_COBRANCA anônima) e a verificação de privacidade. O GitHub roda os mesmos testes a cada envio (`.github/workflows/testes.yml`).
 
 ## 6. Manutenção anual
 - **Feriados** (`js/config.js` → `feriados`): estão preenchidos até 31/12/2027 (nacionais + Ceará: 19/03, 25/03 e 13/04). Em dezembro de 2027, acrescente os de 2028; sem isso, o crédito de PJ de fim de mês não é empurrado para o próximo dia útil e o aviso de "pagamentos que podem entrar no mês seguinte" perde precisão.

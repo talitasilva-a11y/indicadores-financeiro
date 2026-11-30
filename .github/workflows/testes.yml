@@ -1,0 +1,23 @@
+name: Testes
+on:
+  push:
+  pull_request:
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Testes do modelo e do script do Google Sheets
+        run: node --test
+      - name: Verificação de privacidade (nenhum nome, documento, placa, e-mail ou telefone sem máscara)
+        run: python3 -m unittest discover -s tests && python3 ferramentas/verificar_privacidade.py
+      - name: Sintaxe dos arquivos do site
+        run: |
+          for f in js/*.js; do node --check "$f"; done
+          cp ferramentas/atualizar-abas-do-site.gs /tmp/script.js && node --check /tmp/script.js

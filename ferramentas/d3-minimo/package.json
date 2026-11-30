@@ -1,0 +1,15 @@
+{
+  "name": "d3-minimo",
+  "private": true,
+  "description": "Bundle mínimo do d3 para os gráficos do painel",
+  "scripts": {
+    "build": "esbuild entrada.js --bundle --minify --format=iife --target=es2020 --banner:js=\"/* d3-selection, d3-scale, d3-shape e d3-array (ISC, Mike Bostock): bundle mínimo */\" --outfile=../../lib/d3.min.js"
+  },
+  "dependencies": {
+    "d3-array": "3.2.4",
+    "d3-scale": "4.0.2",
+    "d3-selection": "3.0.0",
+    "d3-shape": "3.2.0"
+  },
+  "devDependencies": { "esbuild": "0.25.0" }
+}
