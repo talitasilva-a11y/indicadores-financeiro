@@ -227,13 +227,14 @@ const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
   }
 
   /* ---------- 3. Clientes PJ ---------- */
+  const sum2 = (rows) => rows.reduce((a, r) => a + r.delta, 0);
   function secPJ() {
     const S = section('pj', 'Clientes PJ', 'Quem pagou, quem parou, quem pagou a mais e o que pode cair no mês seguinte.');
     const b = A.pjBridge, rows = A.fimMesResumo.map((r) => ({ ...r, x: r.m }));
     const nameNode = (r) => h('span', null, r.nome, ' ', tagNodes(r.tags));
     const cols = (lab) => [colCod, colNome(), { h: lab.base, n: 1, f: (r) => F.brl(r.base) }, { h: lab.atual, n: 1, f: (r) => F.brl(r.atual) }, { h: 'Variação', n: 1, f: (r) => F.brlS(r.delta), tone: (r) => tone(r.delta, 1), heat: (r) => r.delta }];
     const kp = [{ l: 'Clientes PJ que pagaram', v: F.n(A.nPjPagantes), d: 'no período', rows: [['3 maiores', F.pct(A.top3)], ['10 maiores', F.pct(A.top10)]] }];
-    if (b) kp.push({ l: 'Deixaram de pagar', v: F.n(b.parou.length), un: 'clientes', d: F.brlS(b.total.parou), t: 'ruim', rows: [['Pararam de vez', F.n(b.parouDeVez.length)], ['Sem pagar no último mês', F.n(b.parouAguardando.length)]] },
+    if (b) kp.push({ l: 'Deixaram de pagar', v: F.n(b.parou.length - b.parouVoltaram.length), un: 'clientes', d: `${F.brlS(sum2(b.parou.filter((r) => !r.voltouEm)))} · ${F.n(b.parouVoltaram.length)} já voltaram a pagar`, t: 'ruim', rows: [['Ainda sem pagar', F.n(b.parouAguardando.length)], ['Pararam de vez', F.n(b.parouDeVez.length)], ['Voltaram a pagar depois', `${F.n(b.parouVoltaram.length)} · ${F.brlS(sum2(b.parouVoltaram))}`]] },
       { l: 'Começaram ou voltaram a pagar', v: F.n(b.novo.length), un: 'clientes', d: F.brlS(b.total.novo), t: 'bom' },
       { l: 'Pagaram mais ou menos', v: F.brlS(b.total.mais + b.total.menos), d: `${F.n(b.mais.length)} pagaram mais · ${F.n(b.menos.length)} pagaram menos`, t: tone(b.total.mais + b.total.menos, 1) });
     S.sec.append(kpiGrid(S, kp));
@@ -247,7 +248,7 @@ const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
       chartCard(S, 'PJ que pagaram no fim do mês e podem entrar no mês seguinte', (el) => C.bars(el, { rows, series: [{ key: 'v', label: 'Valor', color: PAL.laranja }], fmt: F.brlC, fmtTip: F.brl, label: 'Valor pago por PJ no fim do mês que entra no mês seguinte' }), { nota: 'O crédito no extrato cai no próximo dia útil (fins de semana e feriados, inclusive os do Ceará, empurram). O total do mês não muda: os clientes só são destacados.' })));
     if (b) {
       const lab = { base: F.per(A.cmp.base), atual: F.per(A.cmp.atual) };
-      S.sec.append(tableCard(S, 'Pagaram no período anterior e deixaram de pagar', [colCod, colNome(), { h: 'Costuma pagar', f: (r) => (r.hab == null ? '-' : `dia ${Math.round(r.hab)} (entre ${Math.round(r.diaMin)} e ${Math.round(r.diaMax)})`) }, { h: 'Último pagamento', f: (r) => F.data(r.ultimo) }, { h: 'Deixou de entrar', n: 1, f: (r) => F.brl(-r.delta), tone: () => 'ruim', heat: (r) => -r.delta }, { h: 'Situação', f: (r) => r.sit || '-' }], b.parou.slice(0, 15), { max: 5, nota: (b.parou.length > 15 ? `Mostrando 15 de ${b.parou.length} clientes. ` : '') + 'Costuma pagar = dia do mês em que o cliente pagou nos meses anteriores. Situação compara com os meses seguintes da base.' }));
+      S.sec.append(tableCard(S, 'Pagaram no período anterior e deixaram de pagar', [colCod, colNome(), { h: 'Costuma pagar', f: (r) => (r.hab == null ? '-' : `dia ${Math.round(r.hab)} (entre ${Math.round(r.diaMin)} e ${Math.round(r.diaMax)})`) }, { h: 'Último pagamento', f: (r) => F.data(r.ultimo) }, { h: 'Deixou de entrar', n: 1, f: (r) => F.brl(-r.delta), tone: (r) => (r.voltouEm ? 'neu' : 'ruim'), heat: (r) => -r.delta }, { h: 'Situação', f: (r) => r.sit || '-' }], b.parou.slice().sort((x, y) => (x.voltouEm ? 1 : 0) - (y.voltouEm ? 1 : 0) || x.delta - y.delta).slice(0, 15), { max: 5, nota: (b.parou.length > 15 ? `Mostrando 15 de ${b.parou.length} clientes. ` : '') + 'Costuma pagar = dia do mês em que o cliente pagou nos meses anteriores. Situação compara com os meses seguintes, inclusive o mês em andamento: quem já pagou depois (voltou) aparece no fim da lista e não conta como cliente perdido.' }));
       S.sec.append(tableCard(S, 'Pagaram menos', cols(lab), b.menos.slice(0, 15), { max: 5 }));
       S.sec.append(tableCard(S, 'Pagaram mais', cols(lab), b.mais.slice(0, 15), { max: 5 }));
       S.sec.append(tableCard(S, 'Novos pagantes (não pagaram no período anterior)', cols(lab), b.novo.slice(0, 15), { max: 5 }));

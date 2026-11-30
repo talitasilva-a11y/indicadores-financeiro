@@ -653,9 +653,10 @@
       if (b <= 0 && a <= 0) continue;
       const row = { cod: c.cod, nome: c.nome, tags: c.tags, hab: c.hab, diaMin: c.diaMin, diaMax: c.diaMax, ultimo: c.ultimoPag, base: b, atual: a, delta: a - b };
       if (b > 0 && a <= 0) {
-        const lastA = atualMs[atualMs.length - 1], later = M.months.filter((m) => m > lastA), v = later.find((m) => (c.byM[m] || 0) > 0);
-        row.voltouEm = v || null;
-        row.sit = !later.length ? 'Sem pagamento no último mês (pode pagar depois)' : v ? 'Voltou a pagar em ' + F.mes(v) : 'Não voltou até ' + F.mes(M.months[M.months.length - 1]);
+        // meses seguintes: os fechados e também o mês em andamento (o cliente pode já ter pago nele)
+        const lastA = atualMs[atualMs.length - 1], todos = M.parcial ? M.months.concat([M.parcial]) : M.months, later = todos.filter((m) => m > lastA), v = later.find((m) => (c.byM[m] || 0) > 0), fim = todos[todos.length - 1], emAnd = M.parcial && fim === M.parcial;
+        row.voltouEm = v || null; row.voltouAndamento = !!(v && M.parcial === v);
+        row.sit = !later.length ? 'Sem pagamento no último mês (pode pagar depois)' : v ? 'Voltou a pagar em ' + F.mes(v) + (M.parcial === v ? ' (mês em andamento)' : '') : emAnd ? `Sem pagamento até agora em ${F.mes(fim)} (mês em andamento, pode pagar depois)` : 'Não voltou até ' + F.mes(fim);
       }
       if (b > 0 && a <= 0) out.parou.push(row); else if (b <= 0 && a > 0) out.novo.push(row); else if (a > b) out.mais.push(row); else if (a < b) out.menos.push(row); else out.igual++;
     }
