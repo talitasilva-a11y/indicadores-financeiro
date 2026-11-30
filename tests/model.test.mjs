@@ -136,3 +136,10 @@ test('projeção padrão: Grupo já pago entra como está e o resto mistura base
   const bt = FM.backtestProjecao(M, [8, 12]); assert.ok(bt === null || bt.mapePadrao < 0.2);
   assert.ok(FM.trajetoria({ arr: 100, dia: 2, diasMes: 3, curva: [0.2, 0.5, 1] }, 400).at(-1).v === 400, 'trajetória termina na projeção');
 });
+
+test('mês em andamento com faturamento e inadimplência lançados mostra a % na linha parcial', () => {
+  const b = bruto(); b.FINANCEIRO[b.FINANCEIRO.length - 1] = { data: mes(5), faturamento: 1000, arrecadacao: 290, inadimplencia: 50 };
+  const A = analyze(build(b, cfg), '2026-01', '2026-04');
+  assert.equal(A.parcial.fat, 1000); assert.equal(A.parcial.inadAb, 50); assert.equal(A.parcial.inadAbPct, 0.05);
+  assert.equal(A.serie.length, 4, 'o mês em andamento continua fora dos meses fechados');
+});
