@@ -140,8 +140,9 @@ dados['DETALHADA'] = linhas(det, ['_linha', 'Mês', 'Data do pagamento', 'data_t
 
 # Cancelamentos
 c = evento(tabela('CANCELAMENTOS')); checa_id(c, 'CANCELAMENTOS'); checa_texto(c, 'CANCELAMENTOS', 'valor'); coleta_uf(c, 'CANCELAMENTOS'); c['id'] = c['id'].map(idval); c['valor'] = c['valor'].map(money)
-for lin, v, i, t in zip(c['_linha'], c['valor'], c['id'], c['_d']):
-    if v == 0: aviso('CANCELAMENTOS', lin, 'Mensalidade zerada', '', i, dstr(t))
+# Mensalidade zero é esperado em POC (prova de conceito): só avisa quando o motivo não é POC
+for lin, v, i, t, mo in zip(c['_linha'], c['valor'], c['id'], c['_d'], c['motivo']):
+    if v == 0 and str(mo).strip().upper() != 'POC': aviso('CANCELAMENTOS', lin, 'Mensalidade zerada', '', i, dstr(t))
 cont_nomes = set(c.loc[c['motivo'].astype(str).str.strip().str.upper() == 'CONTINGENTE', 'cliente'].map(norm))
 canc_nomes = set(c['cliente'].map(norm))
 ativ = [pdate(v)[0] for v in c['ativacao']]

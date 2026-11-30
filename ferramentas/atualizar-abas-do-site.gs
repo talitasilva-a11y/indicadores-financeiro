@@ -166,7 +166,7 @@ function avisos_(src, fuso) {
       if (opt.extra) opt.extra(r, ix, lin, cod, dt);
     });
   }
-  varre('CANCELAMENTOS', 'CANCELAMENTOS', { id: 1, texto: ['valor'], uf: 1, extra: function (r, ix, lin, cod, dt) { if (dinheiro_(pega_(r, ix, 'valor')) === 0) add('CANCELAMENTOS', lin, 'Mensalidade zerada', '', cod, dt); } });
+  varre('CANCELAMENTOS', 'CANCELAMENTOS', { id: 1, texto: ['valor'], uf: 1, extra: function (r, ix, lin, cod, dt) { if (dinheiro_(pega_(r, ix, 'valor')) === 0 && String(pega_(r, ix, 'motivo')).trim().toUpperCase() !== 'POC') add('CANCELAMENTOS', lin, 'Mensalidade zerada', '', cod, dt); } });
   varre('INSTALAÇÕES', 'INSTALAÇÕES', { texto: ['valor_mensalidade', 'valor_intalacao'] });
   varre('RETENÇÃO', 'RETENÇÃO', { id: 1, uf: 1 });
   varre('DESCONTO', 'DESCONTO', { id: 1, texto: ['valor'], uf: 1 });
