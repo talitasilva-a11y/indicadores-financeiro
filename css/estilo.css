@@ -102,7 +102,7 @@ select{font:inherit;font-size:13px;border:1px solid #4A5060;background:#1C1F26;c
 body{background:#F1F2F7}
 .topo-in,.barra-in,.tabs,.miolo,.rodape{max-width:1360px}
 .tabs{margin:0 auto;padding:0 20px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;border-top:1px solid #343947;background:#1C1F26}
-.tab-btn{font:inherit;font-size:13px;color:#B9BDCB;background:transparent;border:0;border-bottom:3px solid transparent;padding:10px 14px;cursor:pointer;white-space:nowrap}
+.tab-btn{font:inherit;font-size:13px;color:#B9BDCB;background:transparent;border:0;border-bottom:3px solid transparent;padding:10px 10px;cursor:pointer;white-space:nowrap}
 .tab-btn:hover{color:#fff}
 .tab-btn.on{color:#fff;font-weight:600;border-bottom-color:var(--laranja)}
 .topo{background:var(--grafite)}

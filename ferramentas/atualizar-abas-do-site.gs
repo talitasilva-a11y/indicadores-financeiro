@@ -13,8 +13,11 @@
  * COMO INSTALAR
  *  1. Na planilha: Extensões > Apps Script. Apague o conteúdo e cole este arquivo. Salvar.
  *  2. Execute "atualizarAbasDoSite" uma vez e autorize o acesso.
- *  3. Menu "Site financeiro" > "Ativar atualização automática (a cada hora)".
- *  4. Publique cada aba SITE_* como CSV e cole os links em js/config.js do site (modo 'csv').
+ *  3. Menu "Site financeiro" > "Ativar atualização automática (a cada 10 minutos)": o script só refaz as abas quando a planilha mudou.
+ *  4. Publique cada aba SITE_* como CSV (UMA POR UMA, nunca o documento inteiro) e cole os links em js/config.js do site (modo 'csv').
+ *
+ * PRIVACIDADE: DISCADOR VOZ, DISCADOR CHAT e INADIMPLÊNCIA DETALHADA têm nome, telefone e documento sem máscara.
+ * Elas NUNCA podem ser publicadas. O script gera só SITE_COBRANCA (anônima: sem nome, documento nem telefone).
  */
 
 var INICIO = '2026-01-01';          // o site ignora tudo antes desta data
@@ -24,18 +27,18 @@ var PALAVRAS_CURTAS = ['DE', 'DA', 'DO', 'DOS', 'DAS', 'E', 'LTDA', 'ME', 'EIREL
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Site financeiro')
     .addItem('Atualizar abas do site', 'atualizarAbasDoSite')
-    .addItem('Ativar atualização automática (a cada hora)', 'ativarAtualizacaoAutomatica')
+    .addItem('Ativar atualização automática (a cada 10 minutos)', 'ativarAtualizacaoAutomatica')
     .addItem('Desativar atualização automática', 'desativarAtualizacaoAutomatica')
     .addToUi();
 }
 
 function ativarAtualizacaoAutomatica() {
   desativarAtualizacaoAutomatica();
-  ScriptApp.newTrigger('atualizarAbasDoSite').timeBased().everyHours(1).create();
-  aviso_('Atualização automática ativada: as abas SITE_* serão refeitas a cada hora.');
+  ScriptApp.newTrigger('atualizarSeMudou').timeBased().everyMinutes(10).create();
+  aviso_('Atualização automática ativada: a cada 10 minutos o script confere a planilha e refaz as abas SITE_* só se algo mudou.');
 }
 function desativarAtualizacaoAutomatica() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'atualizarAbasDoSite') ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (['atualizarAbasDoSite', 'atualizarSeMudou'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
 }
 
 /* ---------------------------- funções puras (sem Planilhas) ---------------------------- */
@@ -100,6 +103,15 @@ function meses_(isoAtivacao, isoCancel) {
 function indice_(head) { var o = {}; head.forEach(function (h, i) { o[normaliza_(h)] = i; }); return o; }
 function pega_(row, ix, nome) { var i = ix[normaliza_(nome)]; return i === undefined ? '' : row[i]; }
 
+/** Tenta cada nome alternativo de coluna e devolve o primeiro que existir. */
+function pegaAlt_(row, ix, nomes) { for (var i = 0; i < nomes.length; i++) { var j = ix[normaliza_(nomes[i])]; if (j !== undefined) return row[j]; } return ''; }
+/** Para com erro claro quando falta uma coluna (nunca descarta dados em silêncio). grupos = [[nome, alternativa...], ...] */
+function exigeColunas_(tab, rot, grupos) {
+  var ix = indice_(tab.head), falta = [];
+  grupos.forEach(function (g) { if (!g.some(function (n) { return ix[normaliza_(n)] !== undefined; })) falta.push(g[0]); });
+  if (falta.length) throw new Error('Aba ' + rot + ': não encontrei a(s) coluna(s) ' + falta.join(', ') + '. Colunas existentes: ' + tab.head.filter(String).slice(0, 15).join(', '));
+}
+
 /** Mantém linhas cuja data é inválida (para avisar) ou >= INICIO. */
 function mantem_(d) { return d.iso === '' || d.iso >= INICIO; }
 
@@ -119,12 +131,100 @@ function mensal_(tab, fuso) {
   return out;
 }
 
+var ALT_DET = { mes: ['Mês', 'Mes'], cod: ['Código', 'Codigo'], cliente: ['Cliente'], tipo: ['Tipo'], data: ['Data do pagamento', 'Pagamento', 'Data pagamento'], valor: ['Valor', 'Valor (R$)', 'Valor R$'] };
+
 function detalhada_(tab, fuso) {
+  exigeColunas_(tab, 'ARRECADAÇÃO DETALHADA', [ALT_DET.mes, ALT_DET.cod, ALT_DET.cliente, ALT_DET.tipo, ALT_DET.data, ALT_DET.valor]);
   var ix = indice_(tab.head), out = [['Mês', 'Data do pagamento', 'data_texto', 'Código', 'Cliente', 'Tipo', 'Valor', 'linha_origem']];
   tab.rows.forEach(function (r, k) {
     if (r.every(function (c) { return c === '' || c === null; })) return;
-    var d = data_(pega_(r, ix, 'Data do pagamento'), fuso); if (!mantem_(d)) return;
-    out.push([data_(pega_(r, ix, 'Mês'), fuso).iso, d.iso, d.texto, inteiro_(pega_(r, ix, 'Código')), mascara_(pega_(r, ix, 'Cliente')), String(pega_(r, ix, 'Tipo')).trim(), dinheiro_(pega_(r, ix, 'Valor')), k + 2]);
+    var d = data_(pegaAlt_(r, ix, ALT_DET.data), fuso); if (!mantem_(d)) return;
+    out.push([data_(pegaAlt_(r, ix, ALT_DET.mes), fuso).iso, d.iso, d.texto, inteiro_(pegaAlt_(r, ix, ALT_DET.cod)), mascara_(pegaAlt_(r, ix, ALT_DET.cliente)), String(pegaAlt_(r, ix, ALT_DET.tipo)).trim(), dinheiro_(pegaAlt_(r, ix, ALT_DET.valor)), k + 2]);
+  });
+  return out;
+}
+
+/** EXTRATO: arrecadação total por dia (boleto + transferência, cartão e total). */
+function extrato_(tab, fuso) {
+  var g = [['Data'], ['Boleto + transferência', 'Boleto', 'Boleto e transferencia'], ['Cartão', 'Cartao'], ['Total']];
+  exigeColunas_(tab, 'EXTRATO', g);
+  var ix = indice_(tab.head), out = [['data', 'data_texto', 'boleto', 'cartao', 'total', 'linha_origem']];
+  tab.rows.forEach(function (r, k) {
+    if (vazia_(r)) return;
+    var d = data_(pegaAlt_(r, ix, g[0]), fuso); if (!mantem_(d)) return;
+    out.push([d.iso, d.texto, dinheiro_(pegaAlt_(r, ix, g[1])), dinheiro_(pegaAlt_(r, ix, g[2])), dinheiro_(pegaAlt_(r, ix, g[3])), k + 2]);
+  });
+  return out;
+}
+
+/* ---- COBRANÇA (anônima): quanto tempo o cliente leva para pagar depois de entrar na lista e de ser cobrado ---- */
+function chaveNome_(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function tel9_(v) { return String(typeof v === 'number' ? Math.round(v) : (v == null ? '' : v)).replace(/\D/g, '').slice(-9); }
+function difDias_(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
+function maxAte_(lista, limite) { var m = ''; lista.forEach(function (x) { if (x <= limite && x > m) m = x; }); return m; }
+
+var COBRANCA_CAB = ['tipo', 'entrada', 'atraso_entrada', 'valor', 'canal', 'contato', 'n_voz', 'n_chat', 'dias_lista', 'codigo_ok', 'pagou', 'valor_pago', 'dias_entrada', 'dias_contato', 'canal_pagou', 'observado_ate'];
+
+/** Uma linha por cliente que entrou na lista. NÃO sai nome, documento nem telefone: só tipo, datas, valores e canal. */
+function cobranca_(src, fuso) {
+  var lista = src['INADIMPLÊNCIA DETALHADA'], voz = src['DISCADOR VOZ'], chat = src['DISCADOR CHAT'], det = src['ARRECADAÇÃO DETALHADA'];
+  var gL = [['Data do relatório', 'Data relatorio'], ['Cliente'], ['Documento'], ['Atraso (dias)', 'Atraso'], ['Valor (R$)', 'Valor']];
+  var gV = [['Nome do Cliente', 'Cliente', 'Nome'], ['Id do Cliente', 'Id', 'Código', 'Codigo'], ['Telefone'], ['Data']];
+  var gC = [['CLIENTE', 'Nome do Cliente', 'Nome'], ['TELEFONE'], ['Data']];
+  exigeColunas_(lista, 'INADIMPLÊNCIA DETALHADA', gL); exigeColunas_(voz, 'DISCADOR VOZ', gV); exigeColunas_(chat, 'DISCADOR CHAT', gC);
+  var iL = indice_(lista.head), iV = indice_(voz.head), iC = indice_(chat.head), iD = indice_(det.head);
+  var pag = {}, nomeCods = {}, ultimo = '';
+  det.rows.forEach(function (r) {
+    var cod = inteiro_(pegaAlt_(r, iD, ALT_DET.cod)), dia = data_(pegaAlt_(r, iD, ALT_DET.data), fuso).iso;
+    if (cod === '' || !dia) return;
+    (pag[cod] = pag[cod] || []).push([dia, dinheiro_(pegaAlt_(r, iD, ALT_DET.valor))]);
+    var n = chaveNome_(pegaAlt_(r, iD, ALT_DET.cliente)); nomeCods[n] = nomeCods[n] || {}; nomeCods[n][cod] = true;
+    if (dia > ultimo) ultimo = dia;
+  });
+  Object.keys(pag).forEach(function (c) { pag[c].sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; }); });
+  var vozDias = {}, vozId = {}, telId = {};
+  voz.rows.forEach(function (r) {
+    var n = chaveNome_(pegaAlt_(r, iV, gV[0])), dia = data_(pegaAlt_(r, iV, gV[3]), fuso).iso, id = inteiro_(pegaAlt_(r, iV, gV[1]));
+    if (!n || !dia) return;
+    (vozDias[n] = vozDias[n] || {})[dia] = true;
+    if (id !== '') { vozId[n] = id; telId[tel9_(pegaAlt_(r, iV, gV[2]))] = id; }
+  });
+  var chatDias = {}, chatTel = {};
+  chat.rows.forEach(function (r) {
+    var n = chaveNome_(pegaAlt_(r, iC, gC[0])), dia = data_(pegaAlt_(r, iC, gC[2]), fuso).iso;
+    if (!n || !dia) return;
+    (chatDias[n] = chatDias[n] || {})[dia] = true; (chatTel[n] = chatTel[n] || []).push(tel9_(pegaAlt_(r, iC, gC[1])));
+  });
+  var cli = {}, ordem = [];
+  lista.rows.forEach(function (r) {
+    var n = chaveNome_(pegaAlt_(r, iL, gL[1])), dia = data_(pegaAlt_(r, iL, gL[0]), fuso).iso;
+    if (!n || !dia) return;
+    if (!cli[n]) { cli[n] = { pj: false, dias: {} }; ordem.push(n); }
+    var c = cli[n];
+    if (String(pegaAlt_(r, iL, gL[2])).replace(/\D/g, '').length === 14) c.pj = true;
+    var x = c.dias[dia] = c.dias[dia] || { valor: 0, atraso: 0 };
+    var v = dinheiro_(pegaAlt_(r, iL, gL[4])); x.valor += v === '' ? 0 : v;
+    var a = dinheiro_(pegaAlt_(r, iL, gL[3])); a = a === '' ? 0 : Math.trunc(a); if (a > x.atraso) x.atraso = a;
+  });
+  var out = [COBRANCA_CAB];
+  ordem.forEach(function (n) {
+    var c = cli[n], dias = Object.keys(c.dias).sort(), entrada = dias[0], x = c.dias[entrada];
+    var cod = vozId[n] !== undefined ? vozId[n] : '';
+    if (cod === '') { var tl = chatTel[n] || []; for (var i = 0; i < tl.length; i++) { if (telId[tl[i]] !== undefined) { cod = telId[tl[i]]; break; } } }
+    if (cod === '' && nomeCods[n] && Object.keys(nomeCods[n]).length === 1) cod = Number(Object.keys(nomeCods[n])[0]);
+    var vd = Object.keys(vozDias[n] || {}).sort(), cd = Object.keys(chatDias[n] || {}).sort(), todos = vd.concat(cd).sort(), contato = todos.length ? todos[0] : '';
+    var canal = vd.length && cd.length ? 'voz+chat' : vd.length ? 'voz' : cd.length ? 'chat' : '';
+    var pagou = '', valPago = '', canalPagou = '', diasE = '', diasC = '';
+    if (cod !== '') {
+      var ps = pag[cod] || [];
+      for (var k = 0; k < ps.length; k++) { if (ps[k][0] >= entrada) { pagou = ps[k][0]; valPago = ps[k][1]; break; } }
+    }
+    if (pagou) {
+      var lv = maxAte_(vd, pagou), lc = maxAte_(cd, pagou), ult = lv > lc ? lv : lc;
+      canalPagou = ult === '' ? '' : (lv === lc ? 'voz+chat' : ult === lv ? 'voz' : 'chat');
+      diasE = difDias_(entrada, pagou); diasC = contato ? difDias_(contato, pagou) : '';
+    }
+    out.push([c.pj ? 'PJ' : 'PF', entrada, x.atraso, Math.round(x.valor * 100) / 100, canal, contato, vd.length, cd.length, dias.length, cod === '' ? 0 : 1, pagou, valPago, diasE, diasC, pagou ? canalPagou : '', ultimo]);
   });
   return out;
 }
@@ -166,7 +266,7 @@ function avisos_(src, fuso) {
       if (opt.extra) opt.extra(r, ix, lin, cod, dt);
     });
   }
-  varre('CANCELAMENTOS', 'CANCELAMENTOS', { id: 1, texto: ['valor'], uf: 1, extra: function (r, ix, lin, cod, dt) { if (dinheiro_(pega_(r, ix, 'valor')) === 0) add('CANCELAMENTOS', lin, 'Mensalidade zerada', '', cod, dt); } });
+  varre('CANCELAMENTOS', 'CANCELAMENTOS', { id: 1, texto: ['valor'], uf: 1, extra: function (r, ix, lin, cod, dt) { if (dinheiro_(pega_(r, ix, 'valor')) === 0 && String(pega_(r, ix, 'motivo')).trim().toUpperCase() !== 'POC') add('CANCELAMENTOS', lin, 'Mensalidade zerada', '', cod, dt); } });
   varre('INSTALAÇÕES', 'INSTALAÇÕES', { texto: ['valor_mensalidade', 'valor_intalacao'] });
   varre('RETENÇÃO', 'RETENÇÃO', { id: 1, uf: 1 });
   varre('DESCONTO', 'DESCONTO', { id: 1, texto: ['valor'], uf: 1 });
@@ -177,6 +277,16 @@ function avisos_(src, fuso) {
     else if (su === 'INCLUSÃO' && fx) add('SPC', lin, 'Inclusão com faixa de recuperação preenchida', fx, '', dt);
     else if (su === 'EXCLUSÃO' && !fx) add('SPC', lin, 'Exclusão sem faixa de recuperação', '', '', dt);
   } });
+  if (src['EXTRATO']) {
+    var et = src['EXTRATO'], ex = indice_(et.head), vistos = {};
+    et.rows.forEach(function (r, k) {
+      if (vazia_(r)) return;
+      var d = data_(pegaAlt_(r, ex, ['Data']), fuso), b = dinheiro_(pegaAlt_(r, ex, ['Boleto + transferência', 'Boleto'])), c = dinheiro_(pegaAlt_(r, ex, ['Cartão', 'Cartao'])), t = dinheiro_(pegaAlt_(r, ex, ['Total']));
+      if (d.iso && vistos[d.iso]) add('EXTRATO', k + 2, 'Dia repetido no extrato', d.iso, '', dtBR_(d));
+      if (d.iso) vistos[d.iso] = true;
+      if (b !== '' && c !== '' && t !== '' && Math.abs((b + c) - t) > 0.01) add('EXTRATO', k + 2, 'Total diferente de boleto + cartão', (b + c).toFixed(2) + ' x ' + t.toFixed(2), '', dtBR_(d));
+    });
+  }
   var cnt = {};
   UF.forEach(function (u) { var k = normaliza_(cidBase_(u[4])); cnt[k] = cnt[k] || {}; cnt[k][u[5]] = (cnt[k][u[5]] || 0) + 1; });
   UF.forEach(function (u) {
@@ -220,6 +330,8 @@ function montaAbas_(src, fuso) {
     cab: ['casa_contingente', 'casa_cancelamento'],
     fn: function (r, ix) { var n = nomeNorm_(pega_(r, ix, 'nome')), inc = nomeNorm_(pega_(r, ix, 'situacao')).indexOf('INCL') === 0; return [inc && contNomes[n] ? 1 : 0, inc && cancNomes[n] ? 1 : 0]; },
   });
+  if (src['EXTRATO']) saidas.EXTRATO = extrato_(src['EXTRATO'], fuso);
+  if (src['INADIMPLÊNCIA DETALHADA'] && src['DISCADOR VOZ'] && src['DISCADOR CHAT']) saidas.COBRANCA = cobranca_(src, fuso);
   saidas.AVISOS = avisos_(src, fuso);
   return saidas;
 }
@@ -227,10 +339,12 @@ function montaAbas_(src, fuso) {
 /* ---------------------------- acesso às Planilhas ---------------------------- */
 
 var ABAS_ORIGEM = ['FINANCEIRO', 'RECEITA RECORRENTE', 'ASSINATURAS', 'TICKET MÉDIO', 'ARRECADAÇÃO DETALHADA', 'CANCELAMENTOS', 'INSTALAÇÕES', 'RETENÇÃO', 'DESCONTO', 'EQUIPAMENTOS', 'SPC'];
+// abas opcionais: se não existirem, as abas SITE_ correspondentes simplesmente não são geradas
+var ABAS_OPCIONAIS = ['EXTRATO', 'INADIMPLÊNCIA DETALHADA', 'DISCADOR VOZ', 'DISCADOR CHAT'];
 
-function lerAba_(ss, nome) {
+function lerAba_(ss, nome, opcional) {
   var sh = ss.getSheetByName(nome);
-  if (!sh) throw new Error('Aba não encontrada: ' + nome);
+  if (!sh) { if (opcional) return null; throw new Error('Aba não encontrada: ' + nome); }
   var v = sh.getDataRange().getValues();
   return { head: v[0].map(function (h) { return String(h); }), rows: v.slice(1) };
 }
@@ -240,7 +354,7 @@ function escreveAba_(ss, nome, matriz) {
   sh.clearContents();
   var cols = matriz[0].length;
   // colunas de data e de texto ficam como texto simples, para a planilha não converter de volta em data
-  var fmt = matriz[0].map(function (h) { var n = normaliza_(h); return (n === 'data' || n === 'mes' || n === 'datadopagamento' || n === 'ativacao' || n === 'datatexto') ? '@' : null; });
+  var fmt = matriz[0].map(function (h) { var n = normaliza_(h); return (n === 'data' || n === 'mes' || n === 'datadopagamento' || n === 'ativacao' || n === 'datatexto' || n === 'entrada' || n === 'contato' || n === 'pagou' || n === 'observadoate') ? '@' : null; });
   fmt.forEach(function (f, j) { if (f) sh.getRange(1, j + 1, Math.max(matriz.length, 1), 1).setNumberFormat('@'); });
   sh.getRange(1, 1, matriz.length, cols).setValues(matriz);
   sh.getRange(1, 1, 1, cols).setFontWeight('bold');
@@ -253,15 +367,33 @@ function aviso_(msg) {
   Logger.log(msg);
 }
 
-function atualizarAbasDoSite() {
+/** Assinatura do conteúdo lido (para o gatilho só trabalhar quando a planilha mudou). */
+function assinatura_(src) {
+  var h = 0, n = 0;
+  Object.keys(src).sort().forEach(function (k) {
+    if (!src[k]) return;
+    var t = k + JSON.stringify(src[k].rows); n += t.length;
+    for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+  });
+  return n + ':' + h;
+}
+
+function atualizarAbasDoSite() { return executa_(true); }   // menu: sempre refaz
+function atualizarSeMudou() { return executa_(false); }     // gatilho: só refaz se algo mudou
+
+function executa_(forcar) {
   var ss = SpreadsheetApp.getActive(), fuso = ss.getSpreadsheetTimeZone();
   var src = {}; ABAS_ORIGEM.forEach(function (n) { src[n] = lerAba_(ss, n); });
+  ABAS_OPCIONAIS.forEach(function (n) { var a = lerAba_(ss, n, true); if (a) src[n] = a; });
+  var sig = assinatura_(src), props = PropertiesService.getScriptProperties();
+  if (!forcar && props.getProperty('ASSINATURA') === sig) { Logger.log('Sem mudanças desde a última atualização.'); return { saidas: null, invalidas: [] }; }
   var saidas = montaAbas_(src, fuso), resumo = [], invalidas = [];
   Object.keys(saidas).forEach(function (k) {
     var n = escreveAba_(ss, PREFIXO + k, saidas[k]); resumo.push(k + ': ' + n);
     var cab = saidas[k][0], iT = cab.indexOf('data_texto'), iL = cab.indexOf('linha_origem');
     saidas[k].slice(1).forEach(function (r) { if (iT >= 0 && r[iT]) invalidas.push(k + ' linha ' + r[iL] + ' (' + r[iT] + ')'); });
   });
+  props.setProperty('ASSINATURA', sig);
   aviso_('Abas SITE_* atualizadas. ' + resumo.join(' | ') + (invalidas.length ? ' | DATAS INVÁLIDAS: ' + invalidas.slice(0, 12).join('; ') : ' | Nenhuma data inválida.'));
   return { saidas: saidas, invalidas: invalidas };
 }

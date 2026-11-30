@@ -135,6 +135,62 @@
     out.texto = t; return out;
   }
 
+  /* ---------------- cobrança: quanto tempo o cliente leva para pagar depois de entrar na lista e de ser cobrado ----------------
+     Tudo em MÉDIA simples (nunca mediana). A aba COBRANCA é anônima: uma linha por cliente, sem nome, documento nem telefone. */
+  function analisaCobranca(raw, Q) {
+    const L = (raw || []).map(normRow).map((r) => ({
+      tipo: up(r.tipo), entrada: ymd(r.entrada), atraso: num(r.atrasoentrada), valor: num(r.valor) || 0, canal: String(r.canal == null ? '' : r.canal).trim(),
+      contato: ymd(r.contato), ok: num(r.codigook) === 1, pagou: ymd(r.pagou), valorPago: num(r.valorpago), dEnt: num(r.diasentrada), dCon: num(r.diascontato),
+      canalPagou: String(r.canalpagou == null ? '' : r.canalpagou).trim(), ate: ymd(r.observadoate),
+    })).filter((r) => r.entrada && (r.tipo === 'PF' || r.tipo === 'PJ'));
+    if (!L.length) return null;
+    const ate = L.map((r) => r.ate).filter(Boolean).sort().pop() || L.map((r) => r.entrada).sort().pop();
+    const dd = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 864e5);
+    // base: 'contato' (dias desde a 1ª cobrança) ou 'entrada' (dias desde que entrou na lista)
+    const seg = (rows, base) => {
+      const dk = base === 'contato' ? 'dCon' : 'dEnt', comCod = rows.filter((r) => r.ok), pagos = comCod.filter((r) => r.pagou && r[dk] != null);
+      const coorte = (N) => { // só entram clientes com pelo menos N dias de acompanhamento
+        const el = comCod.filter((r) => r[base] && dd(r[base], ate) >= N), p = el.filter((r) => r.pagou && r[dk] != null && r[dk] <= N);
+        return { n: el.length, pagos: p.length, pct: div(p.length, el.length), media: avg(p.map((r) => r[dk])) };
+      };
+      return { n: rows.length, comCod: comCod.length, semCod: rows.length - comCod.length, pagos: pagos.length, pct: div(pagos.length, comCod.length), valor: avg(rows.map((r) => r.valor)),
+        mediaDias: avg(pagos.map((r) => r[dk])), mesmoDia: pagos.filter((r) => r[dk] === 0).length, c3: coorte(3), c7: coorte(7), c15: coorte(15), _rows: rows, _dk: dk, _base: base };
+    };
+    const pf = L.filter((r) => r.tipo === 'PF'), pj = L.filter((r) => r.tipo === 'PJ');
+    const cont = pf.filter((r) => r.canal), sem = pf.filter((r) => !r.canal);
+    const CAN = [['voz', 'Só voz'], ['chat', 'Só chat'], ['voz+chat', 'Voz e chat']];
+    const canais = CAN.map(([k, label]) => ({ k, label, ...seg(cont.filter((r) => r.canal === k), 'contato') })).filter((c) => c.n > 0);
+    // distribuição do prazo de pagamento: só clientes com pelo menos 7 dias de acompanhamento (senão os recentes distorcem)
+    const BK = [['No mesmo dia', 0, 0], ['1 dia', 1, 1], ['2 a 3 dias', 2, 3], ['4 a 7 dias', 4, 7]];
+    const grupos = [{ k: 'voz', label: 'Só voz', g: canais.find((c) => c.k === 'voz') }, { k: 'chat', label: 'Só chat', g: canais.find((c) => c.k === 'chat') }, { k: 'vozchat', label: 'Voz e chat', g: canais.find((c) => c.k === 'voz+chat') }, { k: 'sem', label: 'Sem cobrança (PF)', g: seg(sem, 'entrada') }].filter((x) => x.g && x.g.n > 0);
+    const el7 = (g) => g._rows.filter((r) => r.ok && r[g._base] && dd(r[g._base], ate) >= 7);
+    const dist = BK.concat([['Não pagou em até 7 dias', -1, -1]]).map(([x, a, b]) => {
+      const o = { x };
+      for (const gr of grupos) {
+        const el = el7(gr.g), pg = el.filter((r) => r.pagou && r[gr.g._dk] != null && r[gr.g._dk] <= 7);
+        const n = a < 0 ? el.length - pg.length : pg.filter((r) => r[gr.g._dk] >= a && r[gr.g._dk] <= b).length;
+        o[gr.k] = div(n, el.length); o[gr.k + 'N'] = n; o[gr.k + 'T'] = el.length;
+      }
+      return o;
+    });
+    const AT = [['Até 30 dias', 0, 30], ['31 a 60 dias', 31, 60], ['61 a 180 dias', 61, 180], ['Mais de 180 dias', 181, 1e9]];
+    const porAtraso = AT.map(([x, a, b]) => { const rr = pf.filter((r) => r.atraso != null && r.atraso >= a && r.atraso <= b); return { x, contatados: rr.filter((r) => r.canal).length, ...seg(rr, 'entrada') }; }).filter((r) => r.n > 0);
+    const pagosPF = pf.filter((r) => r.ok && r.pagou);
+    const ultCobranca = [['voz', 'Voz'], ['chat', 'Chat'], ['voz+chat', 'Voz e chat no mesmo dia'], ['', 'Pagou antes de ser cobrado']].map(([k, label]) => {
+      const rr = pagosPF.filter((r) => r.canalPagou === k);
+      return { k, label, n: rr.length, pct: div(rr.length, pagosPF.length), media: avg(rr.map((r) => (r.dCon != null ? r.dCon : r.dEnt)).filter((x) => x != null)) };
+    }).filter((r) => r.n > 0);
+    const dias = [...new Set(pf.map((r) => r.entrada))].sort();
+    const porDia = dias.map((d) => { const rr = pf.filter((r) => r.entrada === d), g = seg(rr, 'entrada'); return { d, n: g.n, comCod: g.comCod, pagos: g.pagos, naoPagos: g.comCod - g.pagos, pct: g.pct, pct3: dd(d, ate) >= 3 ? g.c3.pct : null, media: g.mediaDias }; });
+    const out = { ate, inicio: L.map((r) => r.entrada).sort()[0], total: L.length, semCod: L.filter((r) => !r.ok).length, pf: seg(pf, 'entrada'), pj: seg(pj, 'entrada'),
+      contatados: seg(cont, 'contato'), semContato: seg(sem, 'entrada'), canais, grupos: grupos.map((x) => ({ k: x.k, label: x.label })), dist, porAtraso, ultCobranca, porDia };
+    if (Q) {
+      if (out.semCod) Q.push({ nivel: 'info', texto: `Cobrança: ${out.semCod} de ${out.total} clientes da lista de inadimplentes não têm código identificável (nome não bate com a VOZ nem com a ARRECADAÇÃO DETALHADA) e ficam fora das taxas de pagamento.` });
+      Q.push({ nivel: 'info', texto: `Cobrança: pagamentos observados até ${F.data(ate)}; quem entrou na lista há poucos dias ainda não teve tempo de pagar (por isso as taxas por prazo usam só clientes com acompanhamento completo).` });
+    }
+    return out;
+  }
+
   /* ---------------- construção do modelo ---------------- */
   function build(raw, cfg) {
     cfg = cfg || {};
@@ -164,6 +220,27 @@
       f.inadInicial = num(r.inadimplenciatotal); f.recuperado = num(r.reducao);
     }
     const months = Object.keys(fin).sort();
+
+    // ----- EXTRATO: arrecadação total oficial (soma dos dias do mês: boleto + transferência e cartão) -----
+    const ext = {}; let extratoUlt = null;
+    for (const r of rows('EXTRATO')) {
+      const d = ymd(r.data), m = ym(d); if (!m || m < inicio) continue;
+      const t = num(r.total), b = num(r.boleto), c = num(r.cartao);
+      const e = ext[m] || (ext[m] = { total: 0, boleto: 0, cartao: 0, dias: 0 });
+      e.total += t != null ? t : (b || 0) + (c || 0); e.boleto += b || 0; e.cartao += c || 0; e.dias++;
+      if (!extratoUlt || d > extratoUlt) extratoUlt = d;
+    }
+    for (const m of months) {
+      const e = ext[m]; if (!e) continue;
+      const f = fin[m], dif = e.total - f.arr;
+      f.boleto = e.boleto; f.cartao = e.cartao;
+      if (Math.abs(dif) > 0.005) {
+        Q.push({ nivel: 'aviso', texto: `Arrecadação de ${F.mes(m)}: o EXTRATO soma ${F.brl(e.total)} e a aba FINANCEIRO tem ${F.brl(f.arr)} (diferença ${F.brlS(dif)}). O site usa o EXTRATO.` });
+        f.arr = e.total; f.inadInicial = f.fat - f.arr; f.recuperado = Math.max(0, f.inadInicial - (f.inadAberto || 0));
+        if (f.pj != null) f.pf = f.arr - f.pj;
+      }
+    }
+    if (Object.keys(ext).length) Q.push({ nivel: 'info', texto: `Arrecadação total vem da aba EXTRATO (soma diária), até ${F.data(extratoUlt)}.` });
     for (const m of months) {
       const f = fin[m];
       if (f.inadInicial == null) f.inadInicial = f.fat - f.arr;
@@ -351,7 +428,7 @@
     const conf = months.map((m) => ({ m, oficial: fin[m].arr, detalhado: detByM[m] || 0, dif: (detByM[m] || 0) - fin[m].arr }));
 
     return { cfg, inicio, hol, months, fin, rec, ass, tick, pay, canc, inst, ret, desc, equip, spc, just, pjc, svaByM, fimMes, cont, zeros, payByCod, tagsOf,
-      ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip };
+      ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip, extratoUlt, cob: analisaCobranca(raw.COBRANCA, Q) };
   }
 
   /* ---------------- análise de um período ---------------- */
@@ -434,10 +511,11 @@
     const dUteis = (m) => { let n = 0; for (let d = 1; d <= daysIn(m); d++) { const iso = `${m}-${String(d).padStart(2, '0')}`, w = wd(iso); if (w !== 0 && w !== 6 && !M.hol.has(iso)) n++; } return n; };
     A.serie.forEach((s, i) => { s.diasUteis = dUteis(s.m); s.arrDiaUtil = s.arr / s.diasUteis; s.varDiaUtil = i > 0 ? div(s.arrDiaUtil - A.serie[i - 1].arrDiaUtil, A.serie[i - 1].arrDiaUtil) : null; });
     A.trimestres = [];
-    for (let q = 0; q < 4; q++) {
-      const qm = M.months.filter((m) => Math.floor((+m.slice(5) - 1) / 3) === q && m >= '2026-01');
-      if (!qm.length) continue;
-      const k = kp(qm); A.trimestres.push({ q: `${q + 1}º tri`, meses: qm.length, arr: k.arr, media: k.media, fat: k.fat, efic: k.efic, grupoPct: k.grupoPct, pfPct: k.pfPct });
+    const triKey = (m) => `${m.slice(0, 4)}-${Math.floor((+m.slice(5) - 1) / 3)}`; // ano + trimestre (não mistura anos)
+    for (const key of [...new Set(M.months.map(triKey))].sort()) {
+      const qm = M.months.filter((m) => triKey(m) === key);
+      const q = +key.slice(5), ano = key.slice(2, 4);
+      const k = kp(qm); A.trimestres.push({ q: `${q + 1}º tri/${ano}`, meses: qm.length, arr: k.arr, media: k.media, fat: k.fat, efic: k.efic, grupoPct: k.grupoPct, pfPct: k.pfPct });
     }
 
     // ponte por segmento
@@ -685,5 +763,5 @@
     return L;
   }
 
-  return { F, U: { num, ymd, ym, addM, daysIn, wd, nextBD, sum, avg, div, norm }, build, analyze, diagnostico, bridgePJ, cruzar, pearson };
+  return { F, U: { num, ymd, ym, addM, daysIn, wd, nextBD, sum, avg, div, norm }, build, analyze, diagnostico, bridgePJ, cruzar, pearson, analisaCobranca };
 });

@@ -123,7 +123,7 @@
       { h: 'Var. vs mês anterior', n: 1, f: (r) => { const i = A.serie.indexOf(r); const prev = i > 0 ? A.serie[i - 1].arr : (M.fin[FM.U.addM(r.m, -1)] || {}).arr; return prev ? F.pctS((r.arr - prev) / prev) : '-'; }, tone: (r) => { const i = A.serie.indexOf(r); const prev = i > 0 ? A.serie[i - 1].arr : (M.fin[FM.U.addM(r.m, -1)] || {}).arr; return prev ? tone(r.arr - prev, 1) : 'neu'; } },
       { h: 'Inad. inicial', n: 1, f: (r) => F.brl(r.inadIni) }, { h: 'Recuperado', n: 1, f: (r) => F.brl(r.recup) }, { h: 'Em aberto', n: 1, f: (r) => F.brl(r.inadAb) }, { h: 'Arrec./fat.', n: 1, f: (r) => F.pct(r.efic) },
     ], A.serie));
-    S.sec.append(tableCard(S, 'Trimestres de 2026', [{ h: 'Trimestre', f: (r) => r.q }, { h: 'Meses', n: 1, f: (r) => r.meses }, { h: 'Faturamento', n: 1, f: (r) => F.brl(r.fat) }, { h: 'Arrecadação', n: 1, f: (r) => F.brl(r.arr) }, { h: 'Média mensal', n: 1, f: (r) => F.brl(r.media) }, { h: 'Arrec./fat.', n: 1, f: (r) => F.pct(r.efic) }, { h: 'Grupo Brisanet', n: 1, f: (r) => F.pct(r.grupoPct) }], A.trimestres, { nota: 'Trimestres com menos de 3 meses de dados mostram só os meses disponíveis.' }));
+    S.sec.append(tableCard(S, 'Trimestres', [{ h: 'Trimestre', f: (r) => r.q }, { h: 'Meses', n: 1, f: (r) => r.meses }, { h: 'Faturamento', n: 1, f: (r) => F.brl(r.fat) }, { h: 'Arrecadação', n: 1, f: (r) => F.brl(r.arr) }, { h: 'Média mensal', n: 1, f: (r) => F.brl(r.media) }, { h: 'Arrec./fat.', n: 1, f: (r) => F.pct(r.efic) }, { h: 'Grupo Brisanet', n: 1, f: (r) => F.pct(r.grupoPct) }], A.trimestres, { nota: 'Trimestres com menos de 3 meses de dados mostram só os meses disponíveis.' }));
     return S;
   }
 
@@ -312,6 +312,54 @@
     return S;
   }
 
+  function secCobranca() {
+    const c = M.cob;
+    const S = section('cobranca', 'Cobrança: quanto tempo o cliente leva para pagar', c ? `Clientes da lista de inadimplentes de ${F.data(c.inicio)} em diante, cruzados com a ARRECADAÇÃO DETALHADA (pagamentos até ${F.data(c.ate)}). Todas as médias são médias simples.` : 'Sem dados de cobrança.'); S.pending = [];
+    if (!c) { S.sec.append(note(S, 'Preencha as abas INADIMPLÊNCIA DETALHADA, DISCADOR VOZ e DISCADOR CHAT (com a coluna Data) e atualize os dados.')); return S; }
+    const dm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+    const ct = c.contatados, sm = c.semContato, pj = c.pj;
+    S.sec.append(kpiGrid(S, [
+      { l: 'Clientes PF na lista', v: F.n(c.pf.n), s: `${F.n(ct.n)} cobrados por voz/chat · ${F.n(sm.n)} sem cobrança` },
+      { l: 'PF cobrados: pagaram em até 3 dias', v: F.pct(ct.c3.pct), s: `${F.n(ct.c3.pagos)} de ${F.n(ct.c3.n)} com 3 dias ou mais de acompanhamento` },
+      { l: 'PF cobrados: pagaram em até 7 dias', v: F.pct(ct.c7.pct), s: `${F.n(ct.c7.pagos)} de ${F.n(ct.c7.n)} com 7 dias ou mais de acompanhamento` },
+      { l: 'PF cobrados: tempo médio até pagar', v: ct.mediaDias == null ? '-' : F.n1(ct.mediaDias) + ' dias', s: `média entre os ${F.n(ct.pagos)} que já pagaram, desde a 1ª cobrança` },
+      { l: 'Valor médio em aberto (PF)', v: F.brl(c.pf.valor), s: 'por cliente, no dia em que entrou na lista' },
+      { l: 'PJ na lista (sem discador)', v: F.n(pj.n), s: `${F.pct(pj.pct)} já pagaram · média ${pj.mediaDias == null ? '-' : F.n1(pj.mediaDias)} dias` },
+      { l: 'PF sem cobrança (dívidas antigas)', v: F.pct(sm.pct), s: `${F.n(sm.pagos)} de ${F.n(sm.comCod)} pagaram; entraram na lista antes do discador` },
+    ], 'Cobrança'));
+
+    const cores = { voz: PAL.violeta, chat: PAL.violetaClaro, vozchat: PAL.laranja, sem: '#9AA0B4' };
+    const gr = c.grupos.filter((g) => c.dist.some((d) => (d[g.k + 'T'] || 0) >= 10));
+    const omitidos = c.grupos.filter((g) => !gr.includes(g));
+    S.sec.append(h('div', { class: 'grid2' },
+      chartCard(S, 'Quando o cliente paga (clientes com 7 dias ou mais de acompanhamento)', (el) => C.bars(el, { rows: c.dist, series: gr.map((g) => ({ key: g.k, label: g.label, color: cores[g.k] })), fmt: F.pct, fmtTip: F.pct, xfmt: (x) => x, label: 'Percentual de clientes por prazo até pagar' }),
+        { legend: gr.map((g) => [g.label, cores[g.k]]), nota: omitidos.length ? `Grupos com menos de 10 clientes nesse recorte ficam fora do gráfico: ${omitidos.map((g) => g.label).join(', ')}.` : 'Prazo contado desde a primeira cobrança (ou desde a entrada na lista, para quem não foi cobrado).' }),
+      chartCard(S, 'Clientes PF por dia de entrada na lista: pagaram x ainda não', (el) => C.bars(el, { rows: c.porDia.map((r) => ({ ...r, x: r.d })), stacked: true, series: [{ key: 'pagos', label: 'Já pagaram', color: PAL.violeta }, { key: 'naoPagos', label: 'Ainda não pagaram', color: PAL.laranja }], fmt: F.n, fmtTip: F.n, xfmt: dm, label: 'Clientes por dia de entrada' }),
+        { legend: [['Já pagaram', PAL.violeta], ['Ainda não pagaram', PAL.laranja]], nota: 'Só clientes com código identificado. Quem entrou nos últimos dias ainda tem pouco tempo para pagar.' }),
+    ));
+
+    const pct = (g, k) => (g[k].n ? `${F.pct(g[k].pct)} (${F.n(g[k].pagos)}/${F.n(g[k].n)})` : '-');
+    const linhaSeg = (label, g) => ({ label, g });
+    const linhas = c.canais.map((x) => linhaSeg(x.label, x)).concat([linhaSeg('PF sem cobrança', sm), linhaSeg('PJ (sem discador)', pj)]);
+    S.sec.append(tableCard(S, 'Por canal de cobrança', [
+      { h: 'Grupo', f: (r) => r.label }, { h: 'Clientes', n: 1, f: (r) => F.n(r.g.n) }, { h: 'Com código', n: 1, f: (r) => F.n(r.g.comCod) }, { h: 'Já pagaram', n: 1, f: (r) => `${F.n(r.g.pagos)} (${F.pct(r.g.pct)})` },
+      { h: 'Média de dias até pagar', n: 1, f: (r) => (r.g.mediaDias == null ? '-' : F.n1(r.g.mediaDias)) }, { h: 'Pagaram em até 3 dias', n: 1, f: (r) => pct(r.g, 'c3') }, { h: 'Pagaram em até 7 dias', n: 1, f: (r) => pct(r.g, 'c7') },
+    ], linhas, { nota: 'Prazo desde a primeira cobrança (voz/chat) ou desde a entrada na lista (sem cobrança e PJ). As colunas "em até N dias" só contam clientes com N dias ou mais de acompanhamento. "Só voz" é formado, em boa parte, por quem entrou nos últimos dias: compare grupos com cuidado.', max: 10 }));
+    S.sec.append(h('div', { class: 'grid2' },
+      tableCard(S, 'Canal da última cobrança antes do pagamento (PF)', [{ h: 'Canal', f: (r) => r.label }, { h: 'Pagamentos', n: 1, f: (r) => F.n(r.n) }, { h: '% dos pagamentos', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Média de dias desde a 1ª cobrança', n: 1, f: (r) => (r.media == null ? '-' : F.n1(r.media)) }], c.ultCobranca, { nota: 'Atribui o pagamento ao canal da cobrança mais recente feita até o dia do pagamento (cobrança no mesmo dia conta).', max: 10 }),
+      tableCard(S, 'Por tempo de atraso na entrada (PF)', [{ h: 'Atraso quando entrou na lista', f: (r) => r.x }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Cobrados', n: 1, f: (r) => F.n(r.contatados) }, { h: 'Já pagaram', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Média de dias até pagar', n: 1, f: (r) => (r.mediaDias == null ? '-' : F.n1(r.mediaDias)) }], c.porAtraso, { nota: 'Agrupado pelos dias de atraso, não pelo nome da faixa da lista.', max: 10 }),
+    ));
+    S.sec.append(tableCard(S, 'Por dia de entrada na lista (PF)', [{ h: 'Entrou em', f: (r) => F.data(r.d) }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Com código', n: 1, f: (r) => F.n(r.comCod) }, { h: 'Já pagaram', n: 1, f: (r) => F.n(r.pagos) }, { h: '% pagou', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Pagou em até 3 dias', n: 1, f: (r) => (r.pct3 == null ? 'acompanhando' : F.pct(r.pct3)) }, { h: 'Média de dias até pagar', n: 1, f: (r) => (r.media == null ? '-' : F.n1(r.media)) }], c.porDia, { max: 8 }));
+    S.sec.append(text(S, [
+      'Como ler: o cliente entra na lista de inadimplentes, é cobrado por voz e/ou chat e, quando aparece um pagamento dele na ARRECADAÇÃO DETALHADA, conta o tempo desde a primeira cobrança. Quem não aparece pagando ainda não pagou até a data de corte.',
+      'A data do pagamento é a do crédito no extrato. Quem paga num dia pode ser creditado no seguinte, então o prazo de 0 a 3 dias pode incluir pagamentos feitos antes da cobrança.',
+      'Quem recebeu voz e chat é, em geral, quem não pagou depois da primeira ligação: a comparação entre canais descreve os grupos, não mede o efeito de cada canal.',
+      'PJ não passa pelo discador. Os PF sem cobrança entraram na lista em 13/11 (dívidas antigas), antes de o discador começar.',
+      `${F.n(c.semCod)} de ${F.n(c.total)} clientes não têm código identificável e ficam fora das taxas. O nome do cliente nunca é publicado nesta página: a aba de cobrança é anônima.`,
+    ], 'Leitura e cuidados'));
+    return S;
+  }
+
   function secOutros() {
     const S = section('outros', 'Descontos, equipamentos perdidos, SPC e pagamentos de R$ 0,00', 'Itens que reduzem ou recuperam arrecadação.'); S.pending = [];
     const rows = A.serie.map((s) => ({ ...s, x: s.m }));
@@ -329,7 +377,7 @@
     S.sec.append(h('div', { class: 'grid2' },
       chartCard(S, 'Pagamentos de R$ 0,00 por mês', (el) => C.bars(el, { rows, series: [{ key: 'zeros', label: 'Lançamentos de R$ 0,00', color: PAL.violeta }], fmt: F.n, label: 'Pagamentos de R$ 0,00 por mês' }), { nota: `${F.n(A.zerosTotal)} lançamentos no período (${F.pct(A.zerosPct)} dos pagamentos).` }),
       tableCard(S, 'Clientes com mais lançamentos de R$ 0,00', [
-        colCod, colNome(), { h: 'Tipo', f: (r) => r.tipo }, { h: 'Lançamentos', n: 1, f: (r) => F.n(r.nPer) }, { h: 'Só R$ 0,00 em 2026', f: (r) => (r.soZero ? 'sim' : 'não') }, { h: 'Cancelado', f: (r) => (r.contingente ? 'contingente' : r.cancelado ? 'sim' : 'não') }, { h: 'Justificativa', f: (r) => r.just || '-' },
+        colCod, colNome(), { h: 'Tipo', f: (r) => r.tipo }, { h: 'Lançamentos', n: 1, f: (r) => F.n(r.nPer) }, { h: 'Só R$ 0,00 no período', f: (r) => (r.soZero ? 'sim' : 'não') }, { h: 'Cancelado', f: (r) => (r.contingente ? 'contingente' : r.cancelado ? 'sim' : 'não') }, { h: 'Justificativa', f: (r) => r.just || '-' },
       ], A.zeros.slice(0, 20), { nota: 'A justificativa vem da aba opcional JUSTIFICATIVAS (colunas codigo e justificativa).' }),
     ));
     return S;
@@ -416,7 +464,7 @@
   /* ---------- páginas do painel ---------- */
   const PAGINAS = [
     { id: 'visao', t: 'Visão geral', s: ['resumo', 'anual'] }, { id: 'participacao', t: 'Grupo Brisanet e SVA', s: ['participacao'] }, { id: 'pj', t: 'Clientes PJ', s: ['pj'] },
-    { id: 'pf', t: 'Pessoa física', s: ['pf'] }, { id: 'contingentes', t: 'Contingentes', s: ['contingentes'] }, { id: 'carteira', t: 'Carteira', s: ['carteira'] },
+    { id: 'pf', t: 'Pessoa física', s: ['pf'] }, { id: 'contingentes', t: 'Contingentes', s: ['contingentes'] }, { id: 'carteira', t: 'Carteira', s: ['carteira'] }, { id: 'cobranca', t: 'Cobrança', s: ['cobranca'] },
     { id: 'permanencia', t: 'Permanência e CLV', s: ['permanencia'] }, { id: 'outros', t: 'Descontos, perdas e SPC', s: ['outros'] }, { id: 'ritmo', t: 'Ritmo do mês', s: ['ritmo'] },
     { id: 'cruzamentos', t: 'Cruzamentos', s: ['cruzamentos'] }, { id: 'qualidade', t: 'Dados', s: ['qualidade', 'definicoes'] },
   ];
@@ -433,15 +481,14 @@
     redraw = []; newReport();
     A = analyze(M, de, ate);
     const main = $('#conteudo'); main.replaceChildren();
-    const secs = [secResumo(), secAnual(), secParticipacao(), secPJ(), secPF(), secContingentes(), secCarteira(), secPerm(), secOutros(), secRitmo(), secCruzamentos(), secQualidade(), secDefs()];
+    const secs = [secResumo(), secAnual(), secParticipacao(), secPJ(), secPF(), secContingentes(), secCarteira(), secCobranca(), secPerm(), secOutros(), secRitmo(), secCruzamentos(), secQualidade(), secDefs()];
     const byId = Object.fromEntries(secs.map((S) => [S.rs.id, S.sec])), tabs = $('#tabs'); tabs.replaceChildren();
     PAGINAS.forEach((p) => { const pg = h('div', { class: 'pagina', id: 'pg-' + p.id }); p.s.forEach((id) => byId[id] && pg.append(byId[id])); main.append(pg); const b = h('button', { type: 'button', class: 'tab-btn', text: p.t }); b.dataset.p = p.id; b.addEventListener('click', () => ativaPagina(p.id)); tabs.append(b); });
     secs.forEach((S) => S.pending.forEach((f) => f()));
     ativaPagina(paginaAtual, true);
     window.__REPORT__ = { R, A, M, de, ate, cfg };
     $('#periodo-texto').textContent = `${F.per(A.ms)}`;
-    const t = (window.__DADOS__ && window.__DADOS__._meta && cfg.modo === 'local') ? `Dados gerados em ${window.__DADOS__._meta.gerado_em}` : `Dados lidos em ${new Date().toLocaleString('pt-BR')}`;
-    $('#rodape-dados').textContent = t;
+    $('#rodape-dados').textContent = rodapeTexto();
   }
   function fillSelects() {
     const opts = M.months.map((m) => h('option', { value: m, text: F.mes(m) }));
@@ -490,27 +537,78 @@
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     const head = rows.shift() || []; return rows.filter((r) => r.some((x) => x !== '')).map((r) => { const o = {}; head.forEach((k, i) => { o[k] = r[i] === '' ? null : r[i]; }); return o; });
   }
-  async function loadRaw() {
-    if (cfg.modo === 'csv') {
-      const out = {}; const keys = Object.keys(cfg.csv || {});
-      if (!keys.length) throw new Error('Modo "csv" sem endereços em config.js.');
-      await Promise.all(keys.map(async (k) => { const r = await fetch(cfg.csv[k], { cache: 'no-store' }); if (!r.ok) throw new Error(`Não consegui ler a aba ${k} (${r.status}).`); out[k] = parseCSV(await r.text()); }));
-      return out;
-    }
-    if (!window.__DADOS__) throw new Error('Arquivo data/dados.js não encontrado.');
-    return window.__DADOS__;
+  /* Reconhece cada aba publicada pelo cabeçalho: a ordem dos links no config.js não importa. [chave, colunas obrigatórias, colunas proibidas] */
+  const CSV_REGRAS = [
+    ['COBRANCA', ['diasentrada', 'canal'], []], ['EXTRATO', ['boleto', 'cartao', 'total'], ['cliente']],
+    ['DETALHADA', ['codigo', 'cliente', 'tipo', 'valor'], ['motivo']], ['FINANCEIRO', ['faturamento', 'arrecadacao', 'arrecadacaopf'], []],
+    ['ASSINATURAS', ['ativopf', 'ativopj'], []], ['TICKET_MEDIO', ['ticketpf', 'ticketpj'], []], ['RECEITA_RECORRENTE', ['instalacao', 'mensalidade'], ['faturamento']],
+    ['CANCELAMENTOS', ['clv', 'motivo', 'cliente'], []], ['SPC', ['situacao'], []], ['AVISOS', ['aba', 'mensagem'], []],
+    ['DESCONTO', ['motivo', 'cidade', 'valor', 'cliente'], ['clv', 'uf', 'situacao']], ['EQUIPAMENTOS', ['motivo', 'valor', 'cliente'], ['cidade', 'clv', 'situacao']],
+    ['RETENCAO', ['motivo', 'cidade', 'plano'], ['cliente', 'valor']], ['INSTALACOES', ['plano', 'cliente'], ['motivo', 'valor']], ['JUSTIFICATIVAS', ['codigo', 'justificativa'], []],
+  ];
+  function classificaCsv(rows) {
+    const cols = new Set(Object.keys(rows[0] || {}).map(FM.U.norm));
+    const r = CSV_REGRAS.find(([, req, no]) => req.every((c) => cols.has(c)) && !no.some((c) => cols.has(c)));
+    return r ? r[0] : null;
   }
-  async function start(reload) {
+  async function lerCsv(url) {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return parseCSV(await r.text());
+  }
+  let fonte = { tipo: 'local', quando: null, avisos: [] };
+  async function loadRaw() {
+    const local = window.__DADOS__ || null, modo = cfg.modo || 'local';
+    const lista = Array.isArray(cfg.csv) ? cfg.csv.map((u) => [null, u]) : Object.entries(cfg.csv || {});
+    if (modo === 'local' || !lista.length) {
+      if (!local) throw new Error('Arquivo data/dados.js não encontrado.');
+      fonte = { tipo: 'local', quando: local._meta && local._meta.gerado_em, avisos: [] }; return local;
+    }
+    const out = {}, falhas = [];
+    await Promise.all(lista.map(async ([k, url]) => {
+      try {
+        const rows = await lerCsv(url), key = k || classificaCsv(rows);
+        if (!key) { falhas.push('uma aba publicada não foi reconhecida pelo cabeçalho'); return; }
+        if (out[key]) { falhas.push(`aba ${key} aparece em mais de um link`); return; }
+        out[key] = rows;
+      } catch (e) { falhas.push(`${k || 'link'}: ${e.message}`); }
+    }));
+    const obrig = ['FINANCEIRO', 'DETALHADA'], faltam = obrig.filter((k) => !out[k]);
+    if (modo === 'csv' && (falhas.length || faltam.length)) throw new Error('Não consegui ler a planilha publicada (' + (falhas.concat(faltam.map((k) => 'falta ' + k))).join('; ') + ').');
+    const lidas = Object.keys(out).length, usouLocal = [];
+    if (local) for (const k of Object.keys(local)) if (k !== '_meta' && !out[k]) { out[k] = local[k]; usouLocal.push(k); }
+    fonte = { tipo: !lidas ? 'reserva' : usouLocal.length ? 'misto' : 'planilha', quando: new Date(), avisos: falhas, usouLocal, copiaLocal: local && local._meta && local._meta.gerado_em };
+    return out;
+  }
+  function rodapeTexto() {
+    const hora = (d) => new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const partes = [];
+    if (fonte.tipo === 'local') partes.push(`Dados gerados em ${fonte.quando || '-'}`);
+    else if (fonte.tipo === 'reserva') partes.push(`ATENÇÃO: planilha indisponível em ${hora(fonte.quando)}; mostrando a cópia local gerada em ${fonte.copiaLocal || '-'}`);
+    else partes.push(`Planilha lida em ${hora(fonte.quando)}`);
+    if (fonte.tipo === 'misto') partes.push(`ATENÇÃO: usando a cópia local (${fonte.copiaLocal || '-'}) para ${fonte.usouLocal.join(', ')}`);
+    if (M && M.extratoUlt) partes.push(`extrato até ${F.data(M.extratoUlt)}`);
+    if (M && M.cob) partes.push(`pagamentos até ${F.data(M.cob.ate)}`);
+    return partes.join(' · ');
+  }
+  async function start(reload, silencioso) {
     const st = $('#estado');
     try {
-      st.textContent = 'Carregando dados...'; st.hidden = false;
+      if (!silencioso) { st.textContent = 'Carregando dados...'; st.hidden = false; }
       raw = await loadRaw();
       M = build(raw, cfg);
       if (!M.months.length) throw new Error('A aba FINANCEIRO não tem meses com faturamento a partir de ' + cfg.inicio + '.');
       const keep = reload && de && M.months.includes(de) && M.months.includes(ate);
       if (!keep) { de = M.months[0]; ate = M.months[M.months.length - 1]; }
       fillSelects(); st.hidden = true; render();
-    } catch (e) { st.hidden = false; st.className = 'estado erro'; st.textContent = 'Não foi possível carregar os dados: ' + e.message; console.error(e); }
+    } catch (e) {
+      if (silencioso && M) { console.error(e); $('#rodape-dados').textContent = 'Não consegui atualizar agora (' + e.message + '). Mostrando os últimos dados lidos. ' + rodapeTexto(); return; }
+      st.hidden = false; st.className = 'estado erro'; st.textContent = 'Não foi possível carregar os dados: ' + e.message; console.error(e);
+    }
   }
-  document.addEventListener('DOMContentLoaded', () => { initControls(); start(false); });
+  document.addEventListener('DOMContentLoaded', () => {
+    initControls(); start(false);
+    // com a planilha publicada, o painel se atualiza sozinho (sem perder o período e a página escolhidos)
+    if ((cfg.modo || 'local') !== 'local') setInterval(() => { if (!document.hidden) start(true, true); }, Math.max(1, cfg.atualizarACadaMin || 10) * 60000);
+  });
 })();

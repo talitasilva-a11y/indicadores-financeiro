@@ -15,7 +15,7 @@ O que o script faz (o mesmo que o script do Google Sheets faz no modo "csv"):
   de mascarar os nomes).
 Requer: pandas e openpyxl.
 """
-import sys, os, json, re, datetime as dt, warnings
+import sys, os, json, re, unicodedata, datetime as dt, warnings
 import numpy as np
 import pandas as pd
 warnings.filterwarnings('ignore')
@@ -30,6 +30,28 @@ def mascara(nome):
     s = re.sub(r'\s+', ' ', str(nome)).strip()
     if not s or s == '(PF)' or '*' in s: return '' if s == '(PF)' else s
     return ' '.join(w if (w.upper() in PALAVRAS_CURTAS or len(w) <= 3) else w[:3] + '*' * (len(w) - 3) for w in s.split(' '))
+def hk(s):
+    """Chave de coluna: sem acento, minúscula, só letras e números ('Valor (R$)' -> 'valorr')."""
+    return re.sub(r'[^a-z0-9]', '', unicodedata.normalize('NFKD', str(s)).encode('ascii', 'ignore').decode().lower())
+def nk(s):
+    """Chave de nome para cruzar listas: sem acento, maiúscula, sem pontuação."""
+    t = unicodedata.normalize('NFKD', str(s if s is not None else '')).encode('ascii', 'ignore').decode().upper()
+    return re.sub(r'\s+', ' ', re.sub(r'[^A-Z0-9 ]', ' ', t)).strip()
+def renomeia(d, aba, esperado):
+    """Aceita nomes alternativos de coluna e para com erro claro (nunca descarta dados em silêncio)."""
+    mapa = {hk(c): c for c in d.columns}
+    falta = []
+    for canon, alts in esperado.items():
+        achou = next((mapa[hk(a)] for a in [canon] + list(alts) if hk(a) in mapa), None)
+        if achou is None: falta.append(canon)
+        elif achou != canon: d = d.rename(columns={achou: canon})
+    if falta: sys.exit(f'ERRO na aba {aba}: não encontrei a(s) coluna(s) {falta}. Colunas existentes: {[str(c) for c in d.columns][:15]}')
+    return d
+_ABAS = None
+def tem_aba(nome):
+    global _ABAS
+    if _ABAS is None: _ABAS = set(pd.ExcelFile(SRC).sheet_names)
+    return nome in _ABAS
 def norm(s): return re.sub(r'\s+', ' ', str(s)).strip().upper()
 def money(v):
     if v is None or (isinstance(v, float) and pd.isna(v)): return None
@@ -130,9 +152,11 @@ for tab, key in [('ASSINATURAS', 'ASSINATURAS'), ('TICKET MÉDIO', 'TICKET_MEDIO
     dados[key] = linhas(d, [c for c in d.columns if c not in ('_d', 'data_texto')])
 
 # Arrecadação detalhada
-det = tabela('ARRECADAÇÃO DETALHADA'); det = prepara_datas(det, 'Data do pagamento')
+det = renomeia(tabela('ARRECADAÇÃO DETALHADA'), 'ARRECADAÇÃO DETALHADA', {'Mês': ['Mes'], 'Código': ['Codigo'], 'Cliente': [], 'Tipo': [], 'Data do pagamento': ['Pagamento', 'Data pagamento'], 'Valor': ['Valor (R$)', 'Valor R$']})
+det = prepara_datas(det, 'Data do pagamento')
 det = det[det['_d'].isna() | (det['_d'] >= INICIO)].copy()
 det['Data do pagamento'] = det['_d'].map(iso); det['Valor'] = det['Valor'].map(money)
+det['Cliente_orig'] = det['Cliente']  # só para cruzar com a lista de inadimplentes; nunca é gravado
 det['Cliente'] = det['Cliente'].map(mascara)
 det['Mês'] = pd.to_datetime(det['Mês'], errors='coerce').map(lambda t: None if pd.isna(t) else t.strftime('%Y-%m-%d'))
 det['Código'] = pd.to_numeric(det['Código'], errors='coerce').astype('Int64')
@@ -140,8 +164,9 @@ dados['DETALHADA'] = linhas(det, ['_linha', 'Mês', 'Data do pagamento', 'data_t
 
 # Cancelamentos
 c = evento(tabela('CANCELAMENTOS')); checa_id(c, 'CANCELAMENTOS'); checa_texto(c, 'CANCELAMENTOS', 'valor'); coleta_uf(c, 'CANCELAMENTOS'); c['id'] = c['id'].map(idval); c['valor'] = c['valor'].map(money)
-for lin, v, i, t in zip(c['_linha'], c['valor'], c['id'], c['_d']):
-    if v == 0: aviso('CANCELAMENTOS', lin, 'Mensalidade zerada', '', i, dstr(t))
+# Mensalidade zero é esperado em POC (prova de conceito): só avisa quando o motivo não é POC
+for lin, v, i, t, mo in zip(c['_linha'], c['valor'], c['id'], c['_d'], c['motivo']):
+    if v == 0 and str(mo).strip().upper() != 'POC': aviso('CANCELAMENTOS', lin, 'Mensalidade zerada', '', i, dstr(t))
 cont_nomes = set(c.loc[c['motivo'].astype(str).str.strip().str.upper() == 'CONTINGENTE', 'cliente'].map(norm))
 canc_nomes = set(c['cliente'].map(norm))
 ativ = [pdate(v)[0] for v in c['ativacao']]
@@ -184,9 +209,93 @@ s['casa_cancelamento'] = (inc & nn.isin(canc_nomes)).astype(int)
 s['nome'] = s['nome'].map(mascara)
 dados['SPC'] = linhas(s, ['_linha', 'data', 'data_texto', 'nome', 'tipo', 'valor', 'situacao', 'tempo_recuperacao', 'casa_contingente', 'casa_cancelamento'])
 
+# ---------------- EXTRATO (arrecadação total: boleto + transferência e cartão, por dia) ----------------
+if tem_aba('EXTRATO'):
+    ex = renomeia(tabela('EXTRATO'), 'EXTRATO', {'Data': [], 'Boleto + transferência': ['Boleto', 'Boleto e transferencia'], 'Cartão': ['Cartao'], 'Total': []})
+    ex = prepara_datas(ex, 'Data'); ex = ex[ex['_d'].isna() | (ex['_d'] >= INICIO)].copy()
+    ex['data'] = ex['_d'].map(iso)
+    ex['boleto'] = ex['Boleto + transferência'].map(money); ex['cartao'] = ex['Cartão'].map(money); ex['total'] = ex['Total'].map(money)
+    vistos = set()
+    for lin, d_, b_, c_, t_ in zip(ex['_linha'], ex['data'], ex['boleto'], ex['cartao'], ex['total']):
+        if d_ in vistos: aviso('EXTRATO', lin, 'Dia repetido no extrato', d_)
+        vistos.add(d_)
+        if None not in (b_, c_, t_) and abs((b_ + c_) - t_) > 0.01: aviso('EXTRATO', lin, 'Total diferente de boleto + cartão', f'{b_ + c_:.2f} x {t_:.2f}')
+    dados['EXTRATO'] = linhas(ex, ['_linha', 'data', 'data_texto', 'boleto', 'cartao', 'total'])
+
+# ---------------- COBRANÇA (anônima): quanto tempo o cliente leva para pagar depois de entrar na lista e de ser cobrado ----------------
+def monta_cobranca(lista, voz, chat, det):
+    """Uma linha por cliente que entrou na lista de inadimplentes. NÃO sai nome, documento nem telefone: só tipo, datas, valores e canal."""
+    def d10(v): return re.sub(r'\D', '', str(int(v)) if isinstance(v, (int, float, np.integer, np.floating)) and not pd.isna(v) else str(v))
+    def tel9(v): return d10(v)[-9:]
+    def dia(v): t, _ = pdate(v); return None if t is None else t.strftime('%Y-%m-%d')
+    def difd(a, b): return (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
+    pag, nome_cods, ultimo = {}, {}, ''
+    for cod, nome, v, val in zip(det['Código'], det['Cliente_orig'], det['Data do pagamento'], det['Valor']):
+        if cod is None or pd.isna(cod) or not v: continue
+        cod = int(cod); pag.setdefault(cod, []).append((v, val)); nome_cods.setdefault(nk(nome), set()).add(cod)
+        if v > ultimo: ultimo = v
+    for l in pag.values(): l.sort(key=lambda x: x[0])
+    voz_dias, voz_id, tel_id = {}, {}, {}
+    for nome, i, tel, dta in zip(voz['Nome do Cliente'], voz['Id do Cliente'], voz['Telefone'], voz['Data']):
+        d_ = dia(dta); i = idval(i); n = nk(nome)
+        if not n or d_ is None: continue
+        voz_dias.setdefault(n, set()).add(d_)
+        if i is not None: voz_id[n] = i; tel_id[tel9(tel)] = i
+    chat_dias, chat_tel = {}, {}
+    for nome, tel, dta in zip(chat['CLIENTE'], chat['TELEFONE'], chat['Data']):
+        d_ = dia(dta); n = nk(nome)
+        if not n or d_ is None: continue
+        chat_dias.setdefault(n, set()).add(d_); chat_tel.setdefault(n, []).append(tel9(tel))
+    cli = {}
+    for nome, doc, dta, atraso, val in zip(lista['Cliente'], lista['Documento'], lista['Data do relatório'], lista['Atraso (dias)'], lista['Valor (R$)']):
+        d_ = dia(dta); n = nk(nome)
+        if not n or d_ is None: continue
+        c = cli.setdefault(n, {'pj': False, 'dias': {}})
+        if len(re.sub(r'\D', '', str(doc))) == 14: c['pj'] = True
+        x = c['dias'].setdefault(d_, {'valor': 0.0, 'atraso': 0})
+        x['valor'] += money(val) or 0.0
+        a = money(atraso); x['atraso'] = max(x['atraso'], int(a) if a is not None else 0)
+    out = []
+    for n, c in cli.items():
+        entrada = min(c['dias']); x = c['dias'][entrada]
+        cod = voz_id.get(n)
+        if cod is None: cod = next((tel_id[t] for t in chat_tel.get(n, []) if t in tel_id), None)
+        if cod is None and len(nome_cods.get(n, ())) == 1: cod = next(iter(nome_cods[n]))
+        vd, cd = sorted(voz_dias.get(n, ())), sorted(chat_dias.get(n, ()))
+        todos = vd + cd; contato = min(todos) if todos else None
+        canal = 'voz+chat' if vd and cd else 'voz' if vd else 'chat' if cd else ''
+        pagou = val_pago = None
+        if cod is not None:
+            for dpag, vpag in pag.get(cod, []):
+                if dpag >= entrada: pagou, val_pago = dpag, vpag; break
+        # canal da última cobrança feita até o dia do pagamento (cobrança no mesmo dia conta)
+        canal_pagou = ult_cobr = None
+        if pagou:
+            lv = max((x for x in vd if x <= pagou), default=None); lc = max((x for x in cd if x <= pagou), default=None)
+            ult_cobr = max([x for x in (lv, lc) if x], default=None)
+            canal_pagou = '' if ult_cobr is None else ('voz+chat' if lv == lc else 'voz' if ult_cobr == lv else 'chat')
+        out.append({'tipo': 'PJ' if c['pj'] else 'PF', 'entrada': entrada, 'atraso_entrada': x['atraso'], 'valor': round(x['valor'], 2), 'canal': canal, 'contato': contato,
+                    'n_voz': len(vd), 'n_chat': len(cd), 'dias_lista': len(c['dias']), 'codigo_ok': 0 if cod is None else 1, 'pagou': pagou, 'valor_pago': val_pago,
+                    'dias_entrada': difd(entrada, pagou) if pagou else None, 'dias_contato': difd(contato, pagou) if (pagou and contato) else None,
+                    'canal_pagou': canal_pagou, 'observado_ate': ultimo or None})
+    return out
+
+if all(tem_aba(a) for a in ('INADIMPLÊNCIA DETALHADA', 'DISCADOR VOZ', 'DISCADOR CHAT')):
+    _l = renomeia(tabela('INADIMPLÊNCIA DETALHADA'), 'INADIMPLÊNCIA DETALHADA', {'Data do relatório': ['Data relatorio'], 'Cliente': [], 'Documento': [], 'Atraso (dias)': ['Atraso'], 'Valor (R$)': ['Valor']})
+    _v = renomeia(tabela('DISCADOR VOZ'), 'DISCADOR VOZ', {'Nome do Cliente': ['Cliente', 'Nome'], 'Id do Cliente': ['Id', 'Código', 'Codigo'], 'Telefone': [], 'Data': []})
+    _c = renomeia(tabela('DISCADOR CHAT'), 'DISCADOR CHAT', {'CLIENTE': ['Nome do Cliente', 'Nome'], 'TELEFONE': [], 'Data': []})
+    dados['COBRANCA'] = monta_cobranca(_l, _v, _c, det)
+
 avisos_uf()
 dados['AVISOS'] = AVISOS
 dados['_meta'] = {'gerado_em': dt.datetime.now().strftime('%Y-%m-%d %H:%M'), 'origem': 'INDICADORES | SITE FINANCEIRO (Google Sheets)'}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from verificar_privacidade import verificar
+_achados = verificar(dados)
+if _achados:
+    print('PRIVACIDADE: dados.js NÃO foi gravado. Problemas encontrados:')
+    for _a in _achados[:30]: print(' -', _a)
+    sys.exit(1)
 with open(OUT, 'w', encoding='utf-8') as f:
     f.write('window.__DADOS__ = ' + json.dumps(dados, ensure_ascii=False, separators=(',', ':'), default=str) + ';\n')
 print('ok ->', os.path.abspath(OUT))
