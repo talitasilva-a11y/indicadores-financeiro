@@ -79,3 +79,12 @@ Os testes cobrem o modelo (EXTRATO, mês vigente, tickets separados, pico de can
 - **Feriados** (`js/config.js` → `feriados`): estão preenchidos até 31/12/2027 (nacionais + Ceará: 19/03, 25/03 e 13/04). Em dezembro de 2027, acrescente os de 2028; sem isso, o crédito de PJ de fim de mês não é empurrado para o próximo dia útil e o aviso de "pagamentos que podem entrar no mês seguinte" perde precisão.
 - **Mês inicial** (`inicio`): hoje `2026-01`. Os trimestres são agrupados por ano (`1º tri/26`, `1º tri/27`…), então dá para manter 2026 e 2027 juntos.
 - **Códigos do Grupo Brisanet e SVA** (`grupoBrisanet`, `sva`): conferir se entrou algum cliente novo no grupo.
+
+
+## Novidades desta versão
+
+- **Mês em andamento** (ex.: novembro) fica fora dos meses fechados; aparece como barra tracejada e com projeção.
+- **Projeção do mês**: ritmo (acumulado ÷ parcela média do mês) e ritmo ajustado por instalações e cancelamentos (primeira fatura = ticket da instalação + mensalidade, fatura gerada 10 dias antes do vencimento, Brisanet paga 2 meses depois com R$ 250,00 + R$ 79,90). O painel mostra os dois e o teste retroativo; o padrão é o de menor erro no dia mais próximo.
+- **Rótulos dos gráficos: todos ou nenhum.** O planejador (`js/charts.js`, `planeja`) tenta acima, compacto, dentro da barra e na vertical; se não couber em todas as colunas, não escreve nenhum.
+- **Cobrança PF e PJ** com os mesmos indicadores. A foto do PJ antes do discador está em `data/baseline-pj.js` (não editar); a data de início do discador PJ e da recuperação por pagamentos fica em `js/config.js` (`discadorPJdesde`, `recuperacaoPorPagamentosDesde`).
+- Tabelas PJ e de R$ 0,00 têm seletor de mês (padrão: mês vigente).

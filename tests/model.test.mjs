@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const FM = require('../js/model.js');
-const { F, build, analyze, analisaCobranca } = FM;
+const { F, build, analyze, analisaCobranca, zerosDiff } = FM;
 
 const cfg = { inicio: '2026-01', feriados: [], grupoBrisanet: [], sva: [] };
 const mes = (i) => `2026-${String(i).padStart(2, '0')}-01`;
@@ -90,4 +90,45 @@ test('cobrança: PF sem cobrança é detalhado por SPC e cancelamento (sem nomes
   assert.equal(d.ambos, 1); assert.equal(d.soSpc, 1); assert.equal(d.soCanc, 1); assert.equal(d.nenhum, 1);
   assert.equal(d.ambos + d.soSpc + d.soCanc + d.nenhum, d.n, 'os quatro grupos fecham o total');
   assert.equal(d.f1, 2, '181 a 270 dias'); assert.equal(d.f2, 2, 'mais de 270 dias');
+});
+
+test('mês em andamento fica fora dos meses fechados e vira linha parcial', () => {
+  const M = build(bruto(), cfg), A = analyze(M, '2026-01', '2026-04');
+  assert.equal(M.parcial, '2026-05'); assert.equal(M.fin['2026-05'], undefined);
+  assert.ok(A.parcial && A.parcial._parcial && A.parcial.m === '2026-05');
+  assert.equal(A.parcial.arr, 290); assert.equal(A.serie.length, 4);
+});
+
+test('SPC em 3 grupos: todo cliente no SPC conta como cancelado', () => {
+  const l = (spc, canc) => ({ tipo: 'PF', entrada: '2026-11-13', atraso_entrada: 300, valor: 100, canal: '', contato: '', n_voz: 0, n_chat: 0, dias_lista: 1, codigo_ok: 0, pagou: '', valor_pago: '', dias_entrada: '', dias_contato: '', canal_pagou: '', no_spc: spc, cancelado: canc, contingente: 0, observado_ate: '2026-11-30' });
+  const d = analisaCobranca([l(1, 0), l(1, 1), l(0, 1), l(0, 0)]).PF.semDet;
+  assert.equal(d.gCancSpc, 2); assert.equal(d.gCancSemSpc, 1); assert.equal(d.gNaoCanc, 1);
+  assert.equal(d.gCancSpc + d.gCancSemSpc + d.gNaoCanc, d.n);
+});
+
+test('cobrança PJ tem o mesmo bloco, compara antes/depois do discador e amostra pequena é marcada', () => {
+  const l = (tipo, entrada, dias, canal = '') => ({ tipo, entrada, atraso_entrada: 10, valor: 100, canal, contato: canal ? entrada : '', n_voz: canal ? 1 : 0, n_chat: 0, dias_lista: 1, codigo_ok: 1, pagou: dias == null ? '' : entrada, valor_pago: dias == null ? '' : 100, dias_entrada: dias == null ? '' : dias, dias_contato: dias == null ? '' : dias, canal_pagou: '', no_spc: 0, cancelado: 0, contingente: 0, observado_ate: '2026-12-20' });
+  const c = analisaCobranca([l('PF', '2026-11-10', 1, 'voz'), l('PJ', '2026-11-10', 2), l('PJ', '2026-11-11', null), l('PJ', '2026-12-02', 1, 'voz'), l('PJ', '2026-12-02', null, 'voz')], null, { discadorPJdesde: '2026-12-01', recuperacaoPorPagamentosDesde: '2026-12-01' });
+  assert.equal(c.PJ.pf.n, 4); assert.equal(c.PJ.depoisDiscador.n, 2); assert.equal(c.PJ.depoisDiscador.pagos, 1);
+  assert.ok(c.PJ.canais.every((x) => x.pequeno === (x.c7.n < 20 && x.c3.n < 20)));
+  assert.equal(c.recup.length, 1); assert.equal(c.recup[0].PJ.valor, 200); assert.equal(c.recup[0].PJ.pago, 100);
+  assert.equal(c.PF.pf.n, 1);
+});
+
+test('R$ 0,00: quem entrou e quem saiu em relação ao mês anterior', () => {
+  const pay = (cod, m, v) => ({ cod, m, v, d: `${m}-10`, tipo: 'PJ' });
+  const M = { pay: [pay(1, '2026-03', 0), pay(2, '2026-03', 0), pay(1, '2026-04', 0), pay(3, '2026-04', 0), pay(4, '2026-04', 50)], zeros: [{ cod: 1, nome: 'A' }, { cod: 2, nome: 'B' }, { cod: 3, nome: 'C' }] };
+  const d = zerosDiff(M, '2026-04');
+  assert.deepEqual(d.novos.map((x) => x.cod), [3]); assert.deepEqual(d.saiu.map((x) => x.cod), [2]); assert.equal(d.total, 2);
+});
+
+test('projeção: ritmo exato em curva uniforme e teste retroativo sem erro', () => {
+  const FINANCEIRO = [], EXTRATO = [], meses = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06'];
+  for (const m of meses) { FINANCEIRO.push({ data: `${m}-01`, faturamento: 100, arrecadacao: 100, inadimplencia: 1 }); const n = new Date(2026, +m.slice(5), 0).getDate(); for (const d of dias(m, n)) EXTRATO.push({ data: d, boleto: 10, cartao: 0, total: 10 }); }
+  FINANCEIRO.push({ data: '2026-07-01', faturamento: 0 }); for (const d of dias('2026-07', 10)) EXTRATO.push({ data: d, boleto: 10, cartao: 0, total: 10 });
+  const M = build({ FINANCEIRO, EXTRATO, TICKET_MEDIO: [], CANCELAMENTOS: [], ASSINATURAS: [], DETALHADA: [] }, cfg);
+  const p = FM.projecaoMes(M, '2026-07', 10);
+  assert.ok(p && p.ritmo > 295 && p.ritmo < 320, 'dia 10 com 10/dia projeta cerca de 310 (fevereiro encurta a média)');
+  assert.equal(p.ajustada, null, 'sem instalações/cancelamentos não há ajuste');
+  assert.equal(FM.metodoPara(null, 10), 'ritmo');
 });
