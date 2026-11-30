@@ -5,26 +5,23 @@ window.SITE_CONFIG = {
   inicio: '2026-01',                 // o site ignora tudo antes deste mês
 
   /* De onde vêm os dados:
-     'local' = lê data/dados.js (gerado por ferramentas/build_dados.py a partir da planilha baixada)
-     'csv'   = lê as abas SITE_* publicadas na web (geradas pelo script ferramentas/atualizar-abas-do-site.gs).
-               Os meses novos aparecem sozinhos: basta a planilha ter o mês na aba FINANCEIRO. */
-  modo: 'local',
-  csv: {
-    // Cole o link CSV de cada aba SITE_* (Arquivo > Compartilhar > Publicar na Web > escolher a aba > CSV):
-    // 'FINANCEIRO': 'https://docs.google.com/spreadsheets/d/e/2PACX-.../pub?gid=...&single=true&output=csv',   // SITE_FINANCEIRO
-    // 'RECEITA_RECORRENTE': '...',  // SITE_RECEITA_RECORRENTE
-    // 'ASSINATURAS': '...',         // SITE_ASSINATURAS
-    // 'TICKET_MEDIO': '...',        // SITE_TICKET_MEDIO
-    // 'DETALHADA': '...',           // SITE_DETALHADA
-    // 'CANCELAMENTOS': '...',       // SITE_CANCELAMENTOS
-    // 'INSTALACOES': '...',         // SITE_INSTALACOES
-    // 'RETENCAO': '...',            // SITE_RETENCAO
-    // 'DESCONTO': '...',            // SITE_DESCONTO
-    // 'EQUIPAMENTOS': '...',        // SITE_EQUIPAMENTOS
-    // 'SPC': '...',                 // SITE_SPC
-    // 'AVISOS': '...',              // SITE_AVISOS (o que precisa ser corrigido na planilha)
-    // 'JUSTIFICATIVAS': '...'       // opcional: aba com as colunas codigo e justificativa (pagamentos de R$ 0,00)
-  },
+     'local' = lê só data/dados.js (gerado por ferramentas/build_dados.py a partir da planilha baixada)
+     'auto'  = lê a planilha publicada (links abaixo) e, se alguma aba falhar, usa a cópia de data/dados.js e avisa no rodapé  <- recomendado
+     'csv'   = lê só a planilha publicada; se falhar, mostra erro
+     Sem nenhum link em "csv", qualquer modo funciona como 'local'. Com links, o painel se atualiza sozinho a cada
+     "atualizarACadaMin" minutos, sem perder o período e a página escolhidos. */
+  modo: 'auto',
+  atualizarACadaMin: 10,
+
+  /* Links CSV das abas SITE_* publicadas (Arquivo > Compartilhar > Publicar na Web > escolher UMA aba > CSV).
+     A ordem não importa: o site reconhece cada aba pelo cabeçalho. Abas: SITE_FINANCEIRO, SITE_RECEITA_RECORRENTE,
+     SITE_ASSINATURAS, SITE_TICKET_MEDIO, SITE_DETALHADA, SITE_CANCELAMENTOS, SITE_INSTALACOES, SITE_RETENCAO,
+     SITE_DESCONTO, SITE_EQUIPAMENTOS, SITE_SPC, SITE_AVISOS, SITE_EXTRATO, SITE_COBRANCA (e, se quiser, uma aba de justificativas).
+     NUNCA publique INADIMPLÊNCIA DETALHADA, DISCADOR VOZ, DISCADOR CHAT nem o documento inteiro: têm nome, telefone e documento sem máscara.
+     Cada link tem a forma: https://docs.google.com/spreadsheets/d/e/2PACX-.../pub?gid=NÚMERO&single=true&output=csv */
+  csv: [
+    // 'https://docs.google.com/spreadsheets/d/e/2PACX-.../pub?gid=...&single=true&output=csv',
+  ],
 
   grupoBrisanet: [154, 11239, 16306],   // Brisanet, S&L Locadora e 4J Telecom (códigos)
   sva: [17123],                         // Rosa Master
