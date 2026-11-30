@@ -251,7 +251,7 @@
       .on('pointermove', (ev, r) => {
         const [px, py] = d3.pointer(ev, svg.node()); const lines = S.map((s, i) => [s.label, (r[s.key] == null && o.parcial && r[o.parcial] ? 'ainda não lançado' : ft(r[s.key])) + (o.pct100 && tot(r) ? ' (' + fmt(val(r, s)) + ')' : ''), colOf(r, s, i)]);
         if (stacked && S.length > 1 && !o.pct100) lines.push(['Total', ft(tot(r)), PAL.grafite]);
-        if (P) lines.push([P.label, r[P.key] != null && !isNaN(r[P.key]) ? (P.fmtTip || ft)(r[P.key]) : 'sem histórico para projetar', P.color || PAL.grafite]);
+        if (P) lines.push([P.label, r[P.key] != null && !isNaN(r[P.key]) ? (P.fmtTip || ft)(r[P.key]) + (P.faixa && r[P.faixa[0]] != null ? ` (entre ${(P.fmtTip || ft)(r[P.faixa[0]])} e ${(P.fmtTip || ft)(r[P.faixa[1]])})` : '') : 'sem histórico para projetar', P.color || PAL.grafite]);
         if (L) lines.push([L.label, r[L.key] != null && !isNaN(r[L.key]) ? (L.fmtTip || L.fmt || String)(r[L.key]) : (o.parcial && r[o.parcial] ? 'ainda não lançada (mês em andamento)' : 'sem dado'), L.color || PAL.laranja]);
         tip.show(px * (el.clientWidth || W) / W, py, xl(r.x) + (o.parcial && r[o.parcial] ? ' (em andamento)' : ''), lines);
       })
