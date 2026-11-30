@@ -187,6 +187,13 @@ dados['SPC'] = linhas(s, ['_linha', 'data', 'data_texto', 'nome', 'tipo', 'valor
 avisos_uf()
 dados['AVISOS'] = AVISOS
 dados['_meta'] = {'gerado_em': dt.datetime.now().strftime('%Y-%m-%d %H:%M'), 'origem': 'INDICADORES | SITE FINANCEIRO (Google Sheets)'}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from verificar_privacidade import verificar
+_achados = verificar(dados)
+if _achados:
+    print('PRIVACIDADE: dados.js NÃO foi gravado. Problemas encontrados:')
+    for _a in _achados[:30]: print(' -', _a)
+    sys.exit(1)
 with open(OUT, 'w', encoding='utf-8') as f:
     f.write('window.__DADOS__ = ' + json.dumps(dados, ensure_ascii=False, separators=(',', ':'), default=str) + ';\n')
 print('ok ->', os.path.abspath(OUT))

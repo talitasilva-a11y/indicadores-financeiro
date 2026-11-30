@@ -1,0 +1,15 @@
+# Planilhas e listas com dados pessoais SEM máscara: nunca devem ir para o repositório (público)
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.ods
+*.pdf
+inadimplentes*/
+discador*/
+listas/
+privado/
+# temporários
+__pycache__/
+*.pyc
+.DS_Store

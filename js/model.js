@@ -434,10 +434,11 @@
     const dUteis = (m) => { let n = 0; for (let d = 1; d <= daysIn(m); d++) { const iso = `${m}-${String(d).padStart(2, '0')}`, w = wd(iso); if (w !== 0 && w !== 6 && !M.hol.has(iso)) n++; } return n; };
     A.serie.forEach((s, i) => { s.diasUteis = dUteis(s.m); s.arrDiaUtil = s.arr / s.diasUteis; s.varDiaUtil = i > 0 ? div(s.arrDiaUtil - A.serie[i - 1].arrDiaUtil, A.serie[i - 1].arrDiaUtil) : null; });
     A.trimestres = [];
-    for (let q = 0; q < 4; q++) {
-      const qm = M.months.filter((m) => Math.floor((+m.slice(5) - 1) / 3) === q && m >= '2026-01');
-      if (!qm.length) continue;
-      const k = kp(qm); A.trimestres.push({ q: `${q + 1}º tri`, meses: qm.length, arr: k.arr, media: k.media, fat: k.fat, efic: k.efic, grupoPct: k.grupoPct, pfPct: k.pfPct });
+    const triKey = (m) => `${m.slice(0, 4)}-${Math.floor((+m.slice(5) - 1) / 3)}`; // ano + trimestre (não mistura anos)
+    for (const key of [...new Set(M.months.map(triKey))].sort()) {
+      const qm = M.months.filter((m) => triKey(m) === key);
+      const q = +key.slice(5), ano = key.slice(2, 4);
+      const k = kp(qm); A.trimestres.push({ q: `${q + 1}º tri/${ano}`, meses: qm.length, arr: k.arr, media: k.media, fat: k.fat, efic: k.efic, grupoPct: k.grupoPct, pfPct: k.pfPct });
     }
 
     // ponte por segmento

@@ -123,7 +123,7 @@
       { h: 'Var. vs mês anterior', n: 1, f: (r) => { const i = A.serie.indexOf(r); const prev = i > 0 ? A.serie[i - 1].arr : (M.fin[FM.U.addM(r.m, -1)] || {}).arr; return prev ? F.pctS((r.arr - prev) / prev) : '-'; }, tone: (r) => { const i = A.serie.indexOf(r); const prev = i > 0 ? A.serie[i - 1].arr : (M.fin[FM.U.addM(r.m, -1)] || {}).arr; return prev ? tone(r.arr - prev, 1) : 'neu'; } },
       { h: 'Inad. inicial', n: 1, f: (r) => F.brl(r.inadIni) }, { h: 'Recuperado', n: 1, f: (r) => F.brl(r.recup) }, { h: 'Em aberto', n: 1, f: (r) => F.brl(r.inadAb) }, { h: 'Arrec./fat.', n: 1, f: (r) => F.pct(r.efic) },
     ], A.serie));
-    S.sec.append(tableCard(S, 'Trimestres de 2026', [{ h: 'Trimestre', f: (r) => r.q }, { h: 'Meses', n: 1, f: (r) => r.meses }, { h: 'Faturamento', n: 1, f: (r) => F.brl(r.fat) }, { h: 'Arrecadação', n: 1, f: (r) => F.brl(r.arr) }, { h: 'Média mensal', n: 1, f: (r) => F.brl(r.media) }, { h: 'Arrec./fat.', n: 1, f: (r) => F.pct(r.efic) }, { h: 'Grupo Brisanet', n: 1, f: (r) => F.pct(r.grupoPct) }], A.trimestres, { nota: 'Trimestres com menos de 3 meses de dados mostram só os meses disponíveis.' }));
+    S.sec.append(tableCard(S, 'Trimestres', [{ h: 'Trimestre', f: (r) => r.q }, { h: 'Meses', n: 1, f: (r) => r.meses }, { h: 'Faturamento', n: 1, f: (r) => F.brl(r.fat) }, { h: 'Arrecadação', n: 1, f: (r) => F.brl(r.arr) }, { h: 'Média mensal', n: 1, f: (r) => F.brl(r.media) }, { h: 'Arrec./fat.', n: 1, f: (r) => F.pct(r.efic) }, { h: 'Grupo Brisanet', n: 1, f: (r) => F.pct(r.grupoPct) }], A.trimestres, { nota: 'Trimestres com menos de 3 meses de dados mostram só os meses disponíveis.' }));
     return S;
   }
 
@@ -329,7 +329,7 @@
     S.sec.append(h('div', { class: 'grid2' },
       chartCard(S, 'Pagamentos de R$ 0,00 por mês', (el) => C.bars(el, { rows, series: [{ key: 'zeros', label: 'Lançamentos de R$ 0,00', color: PAL.violeta }], fmt: F.n, label: 'Pagamentos de R$ 0,00 por mês' }), { nota: `${F.n(A.zerosTotal)} lançamentos no período (${F.pct(A.zerosPct)} dos pagamentos).` }),
       tableCard(S, 'Clientes com mais lançamentos de R$ 0,00', [
-        colCod, colNome(), { h: 'Tipo', f: (r) => r.tipo }, { h: 'Lançamentos', n: 1, f: (r) => F.n(r.nPer) }, { h: 'Só R$ 0,00 em 2026', f: (r) => (r.soZero ? 'sim' : 'não') }, { h: 'Cancelado', f: (r) => (r.contingente ? 'contingente' : r.cancelado ? 'sim' : 'não') }, { h: 'Justificativa', f: (r) => r.just || '-' },
+        colCod, colNome(), { h: 'Tipo', f: (r) => r.tipo }, { h: 'Lançamentos', n: 1, f: (r) => F.n(r.nPer) }, { h: 'Só R$ 0,00 no período', f: (r) => (r.soZero ? 'sim' : 'não') }, { h: 'Cancelado', f: (r) => (r.contingente ? 'contingente' : r.cancelado ? 'sim' : 'não') }, { h: 'Justificativa', f: (r) => r.just || '-' },
       ], A.zeros.slice(0, 20), { nota: 'A justificativa vem da aba opcional JUSTIFICATIVAS (colunas codigo e justificativa).' }),
     ));
     return S;

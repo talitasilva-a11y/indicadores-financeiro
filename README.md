@@ -2,32 +2,17 @@
 
 Painel (dashboard) estático em HTML + JavaScript, organizado em páginas por abas: visão geral, Grupo Brisanet e SVA, clientes PJ, pessoa física, contingentes, carteira, permanência e CLV, descontos/perdas/SPC, ritmo do mês, cruzamentos e dados. Cada página tem indicadores com minigráfico, gráficos em grade e tabelas que abrem em "Ver tabela". O botão de **relatório em PDF** gera páginas de painel em paisagem.
 
-## 1. Publicar no GitHub (passo a passo)
+## 1. Publicação (GitHub Pages)
+O site é estático e fica no repositório `talitasilva-a11y/indicadores-financeiro`.
+1. Em **Settings → Pages**, escolha **Deploy from a branch**, branch **main** e pasta **/(root)**, e salve.
+2. Em 1 a 2 minutos o endereço aparece na própria página de Pages. Abra e confira se os números aparecem.
+3. Para publicar uma mudança, faça o commit na branch **main** (pelo navegador: *Add file → Upload files*, ou pelo Git).
 
-### Pelo navegador (não precisa instalar nada)
-1. Entre em https://github.com e faça login.
-2. Clique no **+** (canto superior direito) → **New repository**.
-3. Em *Repository name*, escreva por exemplo `indicadores-financeiros`. Escolha **Public** (o GitHub Pages grátis exige repositório público; em repositório privado ele só funciona em plano pago). Clique em **Create repository**.
-4. Descompacte o arquivo `site-financeiro-agility.zip` no seu computador.
-5. Na página do repositório novo, clique em **uploading an existing file** (ou *Add file → Upload files*).
-6. Abra a pasta descompactada, selecione **todo o conteúdo** (`index.html`, `README.md` e as pastas `css`, `js`, `lib`, `assets`, `data`, `ferramentas`) e **arraste para a janela do navegador**. Arraste as pastas, não o .zip. Espere terminar de carregar.
-7. Role a página até o fim e clique em **Commit changes**.
-8. Vá em **Settings → Pages**. Em *Build and deployment*, escolha **Deploy from a branch**; em *Branch*, **main** e **/(root)**; clique em **Save**.
-9. Espere 1 a 2 minutos e atualize a página de Pages: aparece o endereço do site, no formato `https://SEU-USUARIO.github.io/indicadores-financeiros/`.
-10. Abra o endereço e confira se os números aparecem.
-
-### Pelo Git (terminal)
-```
-cd site-financeiro-agility
-git init -b main
-git add .
-git commit -m "Site financeiro"
-git remote add origin https://github.com/SEU-USUARIO/indicadores-financeiros.git
-git push -u origin main
-```
-Depois, ative o Pages como no passo 8.
-
-> **Privacidade:** repositório público = site e dados públicos. Os nomes de clientes (PF e PJ) já vão **mascarados** (3 primeiras letras de cada palavra) e sempre com o código. Nenhum nome completo é gravado nos arquivos.
+> **Privacidade:** o repositório é público, então site e dados são públicos. Por isso:
+> - os nomes de clientes (PF e PJ) vão **mascarados** (3 primeiras letras de cada palavra) e sempre com o código;
+> - placa, serial de equipamento, documentos (CPF/CNPJ), telefone, e-mail e justificativas **nunca** vão para os arquivos do site;
+> - o `build_dados.py` roda `ferramentas/verificar_privacidade.py` **antes** de gravar o `dados.js` e **se recusa a gravar** se achar nome sem máscara, documento, placa, e-mail ou telefone;
+> - o `.gitignore` bloqueia planilhas (`.xlsx`, `.csv`…) e as pastas `inadimplentes*/`, `discador*/`, `listas/` e `privado/`. **Nunca suba a planilha original nem a lista do discador para o repositório.**
 
 ## 2. Como atualizar os dados
 
@@ -41,7 +26,8 @@ Depois, ative o Pages como no passo 8.
 ### Opção B (manual): arquivo local
 1. Baixe a planilha em .xlsx (*Arquivo → Fazer download → Microsoft Excel*).
 2. Rode `python3 ferramentas/build_dados.py caminho/da/planilha.xlsx` (precisa de Python com `pandas` e `openpyxl`).
-3. No GitHub, abra a pasta `data` e use *Add file → Upload files* para substituir o `dados.js`.
+3. Se aparecer a mensagem `PRIVACIDADE: dados.js NÃO foi gravado`, corrija a origem na planilha (a lista de problemas é mostrada). Para conferir um `dados.js` já gerado: `python3 ferramentas/verificar_privacidade.py`.
+4. No GitHub, abra a pasta `data` e use *Add file → Upload files* para substituir o `dados.js`.
 
 As duas opções fazem o mesmo tratamento: máscara de nomes, permanência, conferência de datas, códigos inválidos, números salvos como texto, cidades com estado divergente e marcação do SPC. Tudo que precisa de correção aparece na seção **Qualidade dos dados** do site, com aba, linha e código.
 
@@ -63,4 +49,9 @@ Em qualquer modo dá para incluir o cruzamento escolhido na seção **Cruzamento
 - O site ignora tudo antes de jan/2026.
 
 ## 5. Estrutura
-`index.html` · `css/estilo.css` · `js/config.js` (ajustes) · `js/model.js` (cálculos) · `js/charts.js` · `js/app.js` · `js/pdf.js` · `data/dados.js` · `lib/` (d3, jsPDF) · `assets/` (logos) · `ferramentas/build_dados.py` · `ferramentas/atualizar-abas-do-site.gs`
+`index.html` · `css/estilo.css` · `js/config.js` (ajustes) · `js/model.js` (cálculos) · `js/charts.js` · `js/app.js` · `js/pdf.js` · `data/dados.js` · `lib/` (d3, jsPDF) · `assets/` (logos) · `ferramentas/build_dados.py` · `ferramentas/verificar_privacidade.py` · `ferramentas/atualizar-abas-do-site.gs` · `.gitignore`
+
+## 6. Manutenção anual
+- **Feriados** (`js/config.js` → `feriados`): estão preenchidos até 31/12/2027 (nacionais + Ceará: 19/03, 25/03 e 13/04). Em dezembro de 2027, acrescente os de 2028; sem isso, o crédito de PJ de fim de mês não é empurrado para o próximo dia útil e o aviso de "pagamentos que podem entrar no mês seguinte" perde precisão.
+- **Mês inicial** (`inicio`): hoje `2026-01`. Os trimestres são agrupados por ano (`1º tri/26`, `1º tri/27`…), então dá para manter 2026 e 2027 juntos.
+- **Códigos do Grupo Brisanet e SVA** (`grupoBrisanet`, `sva`): conferir se entrou algum cliente novo no grupo.
