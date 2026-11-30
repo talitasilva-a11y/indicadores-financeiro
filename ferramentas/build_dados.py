@@ -100,7 +100,7 @@ def linhas(d, cols):
     out = []
     for r in d.to_dict('records'):
         o = {c: clean(r.get(c)) for c in cols}
-        out.append(o)
+        out.append({k: v for k, v in o.items() if v is not None})  # sem campos vazios: dados.js menor
     return out
 
 # ---------------- avisos de qualidade (aparecem na seção "Qualidade dos dados" do site) ----------------

@@ -1,37 +1,58 @@
 /* Gráficos em SVG (d3). Todo o estilo vai em atributos para o SVG poder ser exportado para o PDF.
-   Cores: positivo / melhoria = roxo; negativo / piora = laranja. */
+   Cores: positivo / melhoria = roxo; negativo / piora = laranja. Fonte: Exo.
+   Tipos: line (com área), bars (agrupadas, empilhadas, 100%, com linha secundária = combo), hbar (ranking), donut, waterfall, spark. */
 (function () {
   'use strict';
   const F = window.FinModel.F;
-  const PAL = { violeta: '#7063F0', laranja: '#FF7029', grafite: '#1C1F26', violetaClaro: '#A9A2F7', laranjaClaro: '#FFB08A', cinza: '#8B90A0', violetaEscuro: '#4A3FC4', grade: '#E4E6EE', eixo: '#5B6072' };
+  const PAL = { violeta: '#7063F0', violetaEscuro: '#4A3FC4', violetaClaro: '#B7B0F8', violetaSuave: '#E9E6FD', laranja: '#FF7029', laranjaClaro: '#FFB48F', grafite: '#1C1F26', cinza: '#8B90A0', eixo: '#6B7185', grade: '#E9EBF2' };
   PAL.positivo = PAL.violeta; PAL.negativo = PAL.laranja;
-  const SERIES = [PAL.violeta, PAL.laranja, PAL.grafite, PAL.violetaClaro, PAL.laranjaClaro, PAL.cinza];
-  const FONT = 'Inter, Arial, sans-serif';
-  let ESC = 1; // fator de altura (o PDF usa gráficos mais baixos)
-  const CW = 5.5, LS = 9.5; // largura média de um caractere e tamanho da fonte dos valores
+  const SERIES = [PAL.violeta, PAL.laranja, PAL.grafite, PAL.violetaClaro, PAL.laranjaClaro, PAL.cinza, '#8E84F4', '#D8D4FB'];
+  const FONT = "Exo, 'Exo 2', Arial, sans-serif";
+  let ESC = 1;           // fator de altura (o PDF usa gráficos mais baixos)
+  let FONT_CSS = '';     // @font-face embutido, só para exportar ao PDF
+  let UID = 0;
+  const CW = 5.6, LS = 10; // largura média de um caractere e tamanho da fonte dos valores
 
-  const widthOf = (el) => Math.max(300, el.clientWidth || 640);
+  const widthOf = (el) => Math.max(260, el.clientWidth || 640);
   function base(el, H, label) {
     el.replaceChildren(); el.style.position = 'relative';
     const W = widthOf(el);
-    const svg = d3.select(el).append('svg').attr('xmlns', 'http://www.w3.org/2000/svg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', '100%').attr('height', H).attr('role', 'img').attr('aria-label', label || '').style('display', 'block');
+    const svg = d3.select(el).append('svg').attr('xmlns', 'http://www.w3.org/2000/svg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', '100%').attr('height', H).attr('role', 'img').attr('aria-label', label || '').style('display', 'block').style('max-width', '100%');
     svg.append('rect').attr('width', W).attr('height', H).attr('fill', '#ffffff');
-    return { svg, W, H };
+    return { svg, W, H, defs: svg.append('defs') };
   }
-  const txt = (g, x, y, s, o) => { o = o || {}; return g.append('text').attr('x', x).attr('y', y).attr('dy', o.dy || '0.32em').attr('text-anchor', o.anchor || 'start').attr('font-family', FONT).attr('font-size', o.size || 11).attr('fill', o.fill || PAL.eixo).attr('font-weight', o.weight || 400).text(s); };
-  const leftM = (labels) => 14 + Math.max(...labels.map((s) => String(s).length)) * 6.4;
-  const pickX = (cats, inner, min) => { const k = Math.max(1, Math.ceil((cats.length * (min || 44)) / Math.max(1, inner))); return cats.filter((_, i) => i % k === 0); };
+  function grad(defs, color, top, bottom) {
+    const id = 'g' + (++UID), g = defs.append('linearGradient').attr('id', id).attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1);
+    g.append('stop').attr('offset', '0%').attr('stop-color', color).attr('stop-opacity', top == null ? 0.28 : top);
+    g.append('stop').attr('offset', '100%').attr('stop-color', color).attr('stop-opacity', bottom == null ? 0.02 : bottom);
+    return `url(#${id})`;
+  }
+  const txt = (g, x, y, s, o) => { o = o || {}; return g.append('text').attr('x', x).attr('y', y).attr('dy', o.dy || '0.32em').attr('text-anchor', o.anchor || 'start').attr('font-family', FONT).attr('font-size', o.size || 11).attr('font-weight', o.weight || 400).attr('fill', o.fill || PAL.eixo).text(s); };
+  const leftM = (labels) => 12 + Math.max(...labels.map((s) => String(s).length)) * 6.2;
+  const pickX = (cats, inner, min) => { const k = Math.max(1, Math.ceil((cats.length * (min || 46)) / Math.max(1, inner))); return cats.filter((_, i) => i % k === 0); };
   function empty(el, msg) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'vazio'; p.textContent = msg || 'Sem dados para este período.'; el.append(p); }
-  function grid(svg, y, x0, x1, ticks, fmt) { ticks.forEach((t) => { svg.append('line').attr('x1', x0).attr('x2', x1).attr('y1', y(t)).attr('y2', y(t)).attr('stroke', PAL.grade); txt(svg, x0 - 6, y(t), fmt(t), { anchor: 'end' }); }); }
-  const lum = (hex) => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return 0.299 * r + 0.587 * g + 0.114 * b; };
-
-  /* valor escrito junto de uma barra ou ponto. dir: 'up' ou 'down'. rot: texto na vertical. */
-  function valor(svg, x, y, str, dir, rot, fill) {
-    const t = svg.append('text').attr('font-family', FONT).attr('font-size', LS).attr('fill', fill || PAL.grafite).text(str);
-    if (rot) { t.attr('transform', `translate(${x},${dir === 'up' ? y - 4 : y + 4}) rotate(-90)`).attr('text-anchor', dir === 'up' ? 'start' : 'end').attr('dy', '0.35em'); }
-    else t.attr('x', x).attr('y', dir === 'up' ? y - 5 : y + 12).attr('text-anchor', 'middle');
+  function grid(svg, y, x0, x1, ticks, fmt) {
+    ticks.forEach((t) => { svg.append('line').attr('x1', x0).attr('x2', x1).attr('y1', y(t)).attr('y2', y(t)).attr('stroke', PAL.grade).attr('stroke-dasharray', t === 0 ? null : '3 4'); txt(svg, x0 - 8, y(t), fmt(t), { anchor: 'end' }); });
   }
-
+  const lum = (hex) => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return 0.299 * r + 0.587 * g + 0.114 * b; };
+  // retângulo com cantos de cima arredondados (e de baixo, se pedido)
+  function rbar(g, x, y, w, h, r, color, extra) {
+    const rr = Math.min(r, w / 2, Math.max(0, h) / 2), el = g.append('path').attr('fill', color);
+    el.attr('d', `M${x},${y + h} V${y + rr} Q${x},${y} ${x + rr},${y} H${x + w - rr} Q${x + w},${y} ${x + w},${y + rr} V${y + h} Z`);
+    if (extra && extra.stroke) el.attr('stroke', extra.stroke).attr('stroke-dasharray', '3 2').attr('stroke-width', 1);
+    if (extra && extra.opacity != null) el.attr('opacity', extra.opacity);
+    return el;
+  }
+  function pill(svg, x, y, str, color, anchor) { // valor em destaque (último ponto)
+    const w = str.length * 6.4 + 12, x0 = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x;
+    svg.append('rect').attr('x', x0).attr('y', y - 10).attr('width', w).attr('height', 20).attr('rx', 10).attr('fill', color);
+    txt(svg, x0 + w / 2, y, str, { anchor: 'middle', fill: '#fff', weight: 600, size: 10.5 });
+  }
+  function valor(svg, x, y, str, dir, rot, fill) {
+    const t = svg.append('text').attr('font-family', FONT).attr('font-size', LS).attr('font-weight', 500).attr('fill', fill || PAL.grafite).text(str);
+    if (rot) t.attr('transform', `translate(${x},${dir === 'up' ? y - 4 : y + 4}) rotate(-90)`).attr('text-anchor', dir === 'up' ? 'start' : 'end').attr('dy', '0.35em');
+    else t.attr('x', x).attr('y', dir === 'up' ? y - 6 : y + 13).attr('text-anchor', 'middle');
+  }
   function tooltip(el) {
     let t = el.querySelector(':scope > .tip');
     if (!t) { t = document.createElement('div'); t.className = 'tip'; t.hidden = true; el.append(t); }
@@ -39,7 +60,7 @@
       show(x, y, title, lines) {
         t.replaceChildren();
         const h = document.createElement('div'); h.className = 'tip-t'; h.textContent = title; t.append(h);
-        lines.forEach(([lab, val, cor]) => { const d = document.createElement('div'); if (cor) { const s = document.createElement('span'); s.textContent = '\u25CF '; s.style.color = cor; d.append(s); } d.append(document.createTextNode(`${lab}: ${val}`)); t.append(d); });
+        lines.forEach(([lab, val, cor]) => { const d = document.createElement('div'); if (cor) { const s = document.createElement('span'); s.textContent = '● '; s.style.color = cor; d.append(s); } d.append(document.createTextNode(lab + ': ' + val)); t.append(d); });
         t.hidden = false;
         const W = el.clientWidth || 600, tw = t.offsetWidth || 120;
         t.style.left = Math.max(0, Math.min(W - tw, x + 12)) + 'px'; t.style.top = Math.max(0, y - 12) + 'px';
@@ -48,106 +69,142 @@
     };
   }
 
-  /* Linhas */
+  /* Linhas (com área opcional). s.area = true pinta o degradê; o.labels = true escreve todos os valores; padrão: só o último ponto. */
   function line(el, o) {
     const rows = o.rows, S = o.series, fmt = o.fmt, ft = o.fmtTip || fmt, fl = o.fmtLabel || ft, xl = o.xfmt || ((x) => F.mesC(x));
     const vals = rows.flatMap((r) => S.map((s) => r[s.key])).filter((v) => v != null && !isNaN(v));
     if (!vals.length) return empty(el);
     let lo = d3.min(vals), hi = d3.max(vals);
-    if (o.zero) lo = Math.min(0, lo); else { const pad = (hi - lo) * 0.15 || Math.abs(hi) * 0.05 || 1; lo -= pad; hi += pad * 0.5; }
-    const y0 = d3.scaleLinear([lo, hi], [0, 1]).nice(5);
-    const cats = rows.map((r) => r.x), showLbl = o.labels !== false;
-    const idxLbl = (i) => (o.labelOnly ? o.labelOnly(rows[i], i) : true);
-    const maxLen = showLbl ? Math.max(...rows.flatMap((r, i) => (idxLbl(i) ? S.map((s) => (r[s.key] == null ? 0 : fl(r[s.key]).length)) : [0]))) : 0;
-    const H = (o.H || 250) * ESC, ticks = y0.ticks(5), many = S.length > 1;
-    const labPts = o.labelOnly ? rows.filter((_, i) => idxLbl(i)).length : rows.length;
-    const innerEst = widthOf(el) - 70, rot = showLbl && maxLen * CW > (innerEst / Math.max(1, labPts)) * 0.92;
-    const need = showLbl ? (rot ? maxLen * CW + 8 : 18) : 0;
-    const m = { t: 10 + need, r: 22, b: 26 + (many ? need : 0), l: leftM(ticks.map(fmt)) };
-    const H2 = H + need * (many ? 2 : 1);
-    const { svg, W } = base(el, H2, o.label);
-    const x = d3.scalePoint(cats, [m.l, W - m.r]).padding(0.4), y = d3.scaleLinear(y0.domain(), [H2 - m.b, m.t]);
-    grid(svg, y, m.l, W - m.r, y.ticks(5), fmt);
-    pickX(cats, W - m.l - m.r).forEach((c) => txt(svg, x(c), H2 - 9, xl(c), { anchor: 'middle' }));
+    if (o.zero || S.some((s) => s.area)) lo = Math.min(0, lo); else { const nn = lo >= 0, pad = (hi - lo) * 0.18 || Math.abs(hi) * 0.05 || 1; lo -= pad; hi += pad * 0.5; if (nn) lo = Math.max(0, lo); }
+    const y0 = d3.scaleLinear([lo, hi], [0, 1]).nice(4), cats = rows.map((r) => r.x);
+    // margem direita do tamanho do maior rótulo do último ponto (senão ele é cortado)
+    const ultimoLen = o.labels === true || o.labels === false ? 0 : Math.max(0, ...S.map((s) => { const pts = rows.filter((r) => r[s.key] != null && !isNaN(r[s.key])); return pts.length ? fl(pts[pts.length - 1][s.key]).length : 0; }));
+    const H = (o.H || 230) * ESC, ticks = y0.ticks(4), m = { t: 16, r: Math.max(30, ultimoLen * 6.4 + 26), b: 28, l: leftM(ticks.map(fmt)) };
+    const { svg, W, defs } = base(el, H, o.label);
+    const x = d3.scalePoint(cats, [m.l + 6, W - m.r]).padding(0.35), y = d3.scaleLinear(y0.domain(), [H - m.b, m.t]);
+    grid(svg, y, m.l, W - m.r + 24, y.ticks(4), fmt);
+    pickX(cats, W - m.l - m.r).forEach((c) => txt(svg, x(c), H - 9, xl(c), { anchor: 'middle' }));
+    const pills = [];
     S.forEach((s, i) => {
-      const col = s.color || SERIES[i % SERIES.length];
-      const pts = rows.filter((r) => r[s.key] != null && !isNaN(r[s.key]));
-      svg.append('path').datum(pts).attr('d', d3.line().x((r) => x(r.x)).y((r) => y(r[s.key]))).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.2).attr('stroke-dasharray', s.dash || null);
-      if (pts.length <= 24) svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (r) => x(r.x)).attr('cy', (r) => y(r[s.key])).attr('r', 3).attr('fill', col);
+      const col = s.color || SERIES[i % SERIES.length], pts = rows.filter((r) => r[s.key] != null && !isNaN(r[s.key]));
+      if (!pts.length) return;
+      if (s.area) svg.append('path').datum(pts).attr('d', d3.area().x((r) => x(r.x)).y0(y(Math.max(y0.domain()[0], Math.min(0, y0.domain()[1])))).y1((r) => y(r[s.key])).curve(d3.curveMonotoneX)).attr('fill', grad(defs, col));
+      svg.append('path').datum(pts).attr('d', d3.line().x((r) => x(r.x)).y((r) => y(r[s.key])).curve(d3.curveMonotoneX)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.4).attr('stroke-linecap', 'round').attr('stroke-dasharray', s.dash || null);
+      if (o.labels === true) pts.forEach((r) => valor(svg, x(r.x), y(r[s.key]), fl(r[s.key]), 'up', false));
+      else { const last = pts[pts.length - 1]; svg.append('circle').attr('cx', x(last.x)).attr('cy', y(last[s.key])).attr('r', 4.2).attr('fill', '#fff').attr('stroke', col).attr('stroke-width', 2.4); if (o.labels !== false) pills.push({ x: x(last.x) + 8, y: y(last[s.key]), str: fl(last[s.key]), col }); }
     });
-    if (showLbl) rows.forEach((r, i) => {
-      if (!idxLbl(i)) return;
-      const ord = S.map((s, k) => ({ k, v: r[s.key] })).filter((q) => q.v != null && !isNaN(q.v)).sort((a, b) => b.v - a.v);
-      ord.forEach((q, rank) => valor(svg, x(r.x), y(q.v), fl(q.v), !many || rank === 0 ? 'up' : 'down', rot));
-    });
+    // rótulos de fim de linha que se sobrepõem são afastados na vertical
+    pills.sort((a, b) => a.y - b.y).forEach((q, i, arr) => { const w = q.str.length * 6.4 + 12; for (let j = 0; j < i; j++) { const o2 = arr[j], w2 = o2.str.length * 6.4 + 12; if (Math.abs(q.y - o2.y) < 22 && q.x < o2.x + w2 && o2.x < q.x + w) q.y = o2.y + 22; } pill(svg, q.x, q.y, q.str, q.col); });
     const tip = tooltip(el), step = x.step();
-    const hv = svg.append('line').attr('y1', m.t).attr('y2', H2 - m.b).attr('stroke', PAL.cinza).attr('opacity', 0);
-    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H2 - m.t - m.b).attr('fill', 'transparent')
-      .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev); const i = Math.max(0, Math.min(cats.length - 1, Math.round((px - x(cats[0])) / (step || 1)))); const r = rows[i]; hv.attr('x1', x(r.x)).attr('x2', x(r.x)).attr('opacity', 1); tip.show(x(r.x) * (el.clientWidth || W) / W, py, o.tipTitle ? o.tipTitle(r.x) : F.mes(r.x), S.map((s, k) => [s.label, ft(r[s.key]), s.color || SERIES[k % SERIES.length]])); })
+    const hv = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).attr('stroke', PAL.cinza).attr('stroke-dasharray', '2 3').attr('opacity', 0);
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r + 24).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev); const i = Math.max(0, Math.min(cats.length - 1, Math.round((px - x(cats[0])) / (step || 1)))); const r = rows[i]; hv.attr('x1', x(r.x)).attr('x2', x(r.x)).attr('opacity', 1); tip.show(x(r.x), py, xl(r.x), S.map((s, k) => [s.label, ft(r[s.key]), s.color || SERIES[k % SERIES.length]])); })
       .on('pointerleave', () => { hv.attr('opacity', 0); tip.hide(); });
   }
 
-  /* Barras agrupadas ou empilhadas. signColor: cada barra fica roxa se positiva e laranja se negativa. */
+  /* Barras: agrupadas, empilhadas (stacked), 100% (pct100) e combo com linha em eixo secundário (o.line = {key,label,color,fmt}).
+     o.colorFn(row, serie, i) escolhe a cor de cada barra; o.parcial = chave booleana da linha para marcar mês em andamento. */
   function bars(el, o) {
-    const rows = o.rows.filter((r) => o.series.some((s) => r[s.key] != null)), S = o.series, fmt = o.fmt, ft = o.fmtTip || fmt, fl = o.fmtLabel || ft, xl = o.xfmt || ((x) => F.mesC(x));
+    const rows = o.rows.filter((r) => o.series.some((s) => r[s.key] != null)), S = o.series, ft = o.fmtTip || o.fmt, xl = o.xfmt || ((x) => F.mesC(x));
     if (!rows.length) return empty(el);
-    const hi = o.stacked ? d3.max(rows, (r) => d3.sum(S, (s) => Math.max(0, r[s.key] || 0))) : d3.max(rows, (r) => d3.max(S, (s) => r[s.key] || 0));
-    const loV = o.stacked ? 0 : Math.min(0, d3.min(rows, (r) => d3.min(S, (s) => r[s.key] || 0)));
-    const y0 = d3.scaleLinear([loV, hi || 1], [0, 1]).nice(5);
-    const showLbl = o.labels !== false, cats = rows.map((r) => r.x);
-    const W0 = widthOf(el), ticks = y0.ticks(5), left = leftM(ticks.map(fmt));
-    const band = (W0 - left - 12) / cats.length, bw = o.stacked ? band * 0.75 : (band * 0.75) / S.length;
-    const lenOf = (v) => (v == null ? 0 : fl(v).length);
-    const maxLen = showLbl ? Math.max(...rows.map((r) => (o.stacked ? lenOf(d3.sum(S, (s) => r[s.key] || 0)) : Math.max(...S.map((s) => lenOf(r[s.key])))))) : 0;
-    const rot = showLbl && maxLen * CW > bw * 1.05;
-    const need = showLbl ? (rot ? maxLen * CW + 8 : 18) : 0, hasNeg = loV < 0;
-    const H = (o.H || 250) * ESC, H2 = H + need * (hasNeg ? 2 : 1);
-    const m = { t: 8 + need, r: 12, b: 26 + (hasNeg ? need : 0), l: left };
+    const L = o.line, stacked = o.stacked || o.pct100, tot = (r) => S.reduce((a, s) => a + (r[s.key] || 0), 0);
+    const val = (r, s) => (o.pct100 ? (tot(r) ? (r[s.key] || 0) / tot(r) : 0) : r[s.key]);
+    const fmt = o.pct100 ? F.pct0 || ((v) => Math.round(v * 100) + '%') : o.fmt, fl = o.fmtLabel || (o.pct100 ? fmt : ft);
+    const hi = o.pct100 ? 1 : d3.max(rows, (r) => (stacked ? d3.sum(S, (s) => Math.max(0, r[s.key] || 0)) : d3.max(S, (s) => r[s.key] || 0))) || 1;
+    const loV = o.pct100 || stacked ? 0 : Math.min(0, d3.min(rows, (r) => d3.min(S, (s) => r[s.key] || 0)));
+    const y0 = d3.scaleLinear([loV, hi], [0, 1]).nice(4), cats = rows.map((r) => r.x), ticks = y0.ticks(4);
+    const lv = L ? rows.map((r) => r[L.key]).filter((v) => v != null && !isNaN(v)) : [];
+    const yr0 = L && lv.length ? d3.scaleLinear([Math.min(0, d3.min(lv)), (d3.max(lv) || 1) * 1.15], [0, 1]).nice(4) : null;
+    const W0 = widthOf(el), rightM = yr0 ? 46 : 12, left = leftM(ticks.map(fmt));
+    const band = (W0 - left - rightM) / cats.length, nbar = stacked ? 1 : S.length;
+    const bw = Math.min(46, (band * 0.7) / nbar);
+    const showTot = !o.pct100 && o.labels !== false && cats.length <= (o.maxLabels || 13), segLbl = o.labels === 'all';
+    const lenOf = (s) => String(s).length, maxLen = showTot ? Math.max(...rows.map((r) => lenOf(fl(stacked ? (o.pct100 ? 1 : tot(r)) : d3.max(S, (s) => r[s.key] || 0))))) : 0;
+    // sem espaço para escrever todos os valores: escreve só o maior e o último (os demais ficam no balão ao passar o mouse)
+    const sparse = showTot && (!stacked && maxLen * CW > (band / nbar) * 0.95 || stacked && maxLen * CW > band * 0.95), rot = false;
+    const totais = rows.map((r) => (stacked ? tot(r) : d3.max(S, (s) => r[s.key] || 0))), keep = new Set(sparse ? [rows[totais.indexOf(d3.max(totais))].x, rows[rows.length - 1].x] : []);
+    const lf = sparse ? o.fmt : fl, mostra = (r) => showTot && (!sparse || keep.has(r.x));
+    const need = showTot ? 16 : 4, hasNeg = loV < 0;
+    const H = (o.H || 240) * ESC, H2 = H + need * (hasNeg ? 2 : 1), m = { t: 8 + need, r: rightM, b: 26 + (hasNeg ? need : 0), l: left };
     const { svg, W } = base(el, H2, o.label);
-    const x = d3.scaleBand(cats, [m.l, W - m.r]).padding(0.25), y = d3.scaleLinear(y0.domain(), [H2 - m.b, m.t]);
-    grid(svg, y, m.l, W - m.r, y.ticks(5), fmt);
-    pickX(cats, W - m.l - m.r).forEach((c) => txt(svg, x(c) + x.bandwidth() / 2, H2 - 9, xl(c), { anchor: 'middle' }));
-    const xi = d3.scaleBand(S.map((s) => s.key), [0, x.bandwidth()]).padding(0.08);
-    const colOf = (s, i, v) => (o.signColor ? (v < 0 ? PAL.negativo : PAL.positivo) : (s.color || SERIES[i % SERIES.length]));
+    const x = d3.scaleBand(cats, [m.l, W - m.r]).padding(0.3), y = d3.scaleLinear(y0.domain(), [H2 - m.b, m.t]), yr = yr0 ? d3.scaleLinear(yr0.domain(), [H2 - m.b, m.t]) : null;
+    grid(svg, y, m.l, W - m.r, y.ticks(4), fmt);
+    if (yr) yr.ticks(4).forEach((t) => txt(svg, W - m.r + 8, yr(t), L.fmt ? L.fmt(t) : t, { anchor: 'start', fill: L.color || PAL.laranja }));
+    pickX(cats, W - m.l - m.r, 40).forEach((c) => txt(svg, x(c) + x.bandwidth() / 2, H2 - 9, xl(c), { anchor: 'middle' }));
+    const xi = d3.scaleBand(S.map((s) => s.key), [0, x.bandwidth()]).padding(0.12);
+    const colOf = (r, s, i) => (o.colorFn ? o.colorFn(r, s, i) : o.signColor ? (r[s.key] < 0 ? PAL.negativo : PAL.positivo) : (s.color || SERIES[i % SERIES.length]));
+    const g = svg.append('g');
     rows.forEach((r) => {
-      let acc = 0;
+      const par = o.parcial && r[o.parcial], ex = par ? { stroke: PAL.violetaEscuro, opacity: 0.55 } : null;
+      let acc = 0; const cx0 = x(r.x) + x.bandwidth() / 2;
       S.forEach((s, i) => {
-        const v = r[s.key]; if (v == null) return; const col = colOf(s, i, v);
-        if (o.stacked) {
-          const h = Math.max(0, y(acc) - y(acc + v)); svg.append('rect').attr('x', x(r.x)).attr('width', x.bandwidth()).attr('y', y(acc + v)).attr('height', h).attr('fill', col);
-          if (showLbl && v !== 0 && S.length > 1) {
-            const str = fl(v), need2 = rot ? str.length * CW + 6 : 14;
-            if (h >= need2) { const cx = x(r.x) + x.bandwidth() / 2, cy = y(acc + v) + h / 2; const t = svg.append('text').attr('font-family', FONT).attr('font-size', LS - 0.5).attr('fill', lum(col) > 150 ? PAL.grafite : '#ffffff').text(str); if (rot) t.attr('transform', `translate(${cx},${cy}) rotate(-90)`).attr('text-anchor', 'middle').attr('dy', '0.35em'); else t.attr('x', cx).attr('y', cy).attr('dy', '0.35em').attr('text-anchor', 'middle'); }
-          }
+        const v0 = r[s.key]; if (v0 == null) return; const v = val(r, s), col = colOf(r, s, i);
+        if (stacked) {
+          const h = Math.max(0, y(acc) - y(acc + v)), last = i === S.length - 1 || S.slice(i + 1).every((q) => !val(r, q));
+          rbar(g, cx0 - bw / 2, y(acc + v), bw, h, last ? 4 : 0, col, ex);
+          if (segLbl && v !== 0 && S.length > 1 && h >= 15) txt(svg, cx0, y(acc + v) + h / 2, fl(v), { anchor: 'middle', size: 9.5, fill: lum(col) > 150 ? PAL.grafite : '#fff', weight: 500 });
           acc += v;
         } else {
-          const y1 = y(Math.max(0, v)), y2 = y(Math.min(0, v)); const bx = x(r.x) + xi(s.key);
-          svg.append('rect').attr('x', bx).attr('width', xi.bandwidth()).attr('y', y1).attr('height', Math.max(0, y2 - y1)).attr('fill', col);
-          if (showLbl) valor(svg, bx + xi.bandwidth() / 2, v >= 0 ? y1 : y2, fl(v), v >= 0 ? 'up' : 'down', rot);
+          const w = Math.min(bw, xi.bandwidth()), y1 = y(Math.max(0, v)), y2 = y(Math.min(0, v)), so = S.filter((q) => r[q.key] != null).length === 1;
+          const bx = so ? x(r.x) + (x.bandwidth() - w) / 2 : x(r.x) + xi(s.key) + (xi.bandwidth() - w) / 2; // linha com um só valor fica centralizada
+          rbar(g, bx, y1, w, Math.max(0, y2 - y1), 4, col, ex);
+          if (mostra(r)) valor(svg, bx + w / 2, v >= 0 ? y1 : y2, lf(v), v >= 0 ? 'up' : 'down', rot);
         }
       });
-      if (o.stacked && showLbl) valor(svg, x(r.x) + x.bandwidth() / 2, y(d3.sum(S, (s) => r[s.key] || 0)), fl(d3.sum(S, (s) => r[s.key] || 0)), 'up', rot);
+      if (stacked && mostra(r)) valor(svg, cx0, y(acc), lf(acc), 'up', rot, PAL.eixo);
     });
+    if (yr) {
+      const pts = rows.filter((r) => r[L.key] != null && !isNaN(r[L.key])), col = L.color || PAL.laranja;
+      svg.append('path').datum(pts).attr('d', d3.line().x((r) => x(r.x) + x.bandwidth() / 2).y((r) => yr(r[L.key])).curve(d3.curveMonotoneX)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.4);
+      svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (r) => x(r.x) + x.bandwidth() / 2).attr('cy', (r) => yr(r[L.key])).attr('r', 3.4).attr('fill', '#fff').attr('stroke', col).attr('stroke-width', 2);
+    }
     const tip = tooltip(el);
-    svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => x(r.x)).attr('width', x.bandwidth()).attr('y', m.t).attr('height', H2 - m.t - m.b).attr('fill', 'transparent')
-      .on('pointermove', (ev, r) => { const [px, py] = d3.pointer(ev, svg.node()); const lines = S.map((s, i) => [s.label, ft(r[s.key]), colOf(s, i, r[s.key])]); if (o.stacked && S.length > 1) lines.push(['Total', ft(d3.sum(S, (s) => r[s.key] || 0))]); tip.show(px * (el.clientWidth || W) / W, py, o.tipTitle ? o.tipTitle(r.x) : F.mes(r.x), lines); })
+    svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => x(r.x) - 4).attr('width', x.bandwidth() + 8).attr('y', m.t).attr('height', H2 - m.t - m.b).attr('fill', 'transparent')
+      .on('pointermove', (ev, r) => {
+        const [px, py] = d3.pointer(ev, svg.node()); const lines = S.map((s, i) => [s.label, ft(r[s.key]) + (o.pct100 && tot(r) ? ' (' + fmt(val(r, s)) + ')' : ''), colOf(r, s, i)]);
+        if (stacked && S.length > 1 && !o.pct100) lines.push(['Total', ft(tot(r)), PAL.grafite]);
+        if (L && r[L.key] != null) lines.push([L.label, (L.fmtTip || L.fmt || String)(r[L.key]), L.color || PAL.laranja]);
+        tip.show(px * (el.clientWidth || W) / W, py, xl(r.x) + (o.parcial && r[o.parcial] ? ' (em andamento)' : ''), lines);
+      })
       .on('pointerleave', () => tip.hide());
   }
 
-  /* Barras horizontais: rows [{label, value, extra}] */
+  /* Ranking em barras horizontais: rows [{label, value, extra, color}]. o.share = true escreve a participação; o.heat = true escurece conforme o valor. */
   function hbar(el, o) {
     const rows = o.rows; if (!rows.length) return empty(el, o.vazio || 'Nenhum registro no período.');
-    const bh = 22, H = rows.length * bh + 10, { svg, W } = base(el, H, o.label);
-    const lw = Math.min(W * 0.42, 14 + Math.max(...rows.map((r) => String(r.label).length)) * 7.2), vw = Math.max(60, 14 + o.fmt(d3.max(rows, (r) => r.value)).length * 6.2);
-    const x = d3.scaleLinear([0, d3.max(rows, (r) => r.value) || 1], [lw, W - vw]), tip = tooltip(el);
+    const bh = o.bh || 26, H = rows.length * bh + 12, { svg, W } = base(el, H, o.label), total = d3.sum(rows, (r) => r.value) || 1, mx = d3.max(rows, (r) => r.value) || 1;
+    const lw = Math.min(W * 0.4, 16 + Math.max(...rows.map((r) => String(r.label).length)) * 6.6), vw = Math.max(64, 16 + (o.fmt(mx).length + (o.share ? 7 : 0)) * 6.3);
+    const x = d3.scaleLinear([0, mx], [lw, W - vw]), tip = tooltip(el);
     rows.forEach((r, i) => {
-      const yy = 5 + i * bh; let t = String(r.label); const mc = Math.floor((lw - 12) / 7.2); if (t.length > mc) t = t.slice(0, Math.max(1, mc - 1)) + '\u2026';
-      txt(svg, lw - 6, yy + bh / 2, t, { anchor: 'end', fill: PAL.grafite });
-      svg.append('rect').attr('x', lw).attr('y', yy + 3).attr('height', bh - 6).attr('width', Math.max(1, x(r.value) - lw)).attr('fill', r.color || o.color || PAL.violeta);
-      txt(svg, x(r.value) + 5, yy + bh / 2, o.fmt(r.value), { fill: PAL.grafite });
+      const yy = 6 + i * bh; let t = String(r.label); const mc = Math.floor((lw - 14) / 6.6); if (t.length > mc) t = t.slice(0, Math.max(1, mc - 1)) + '…';
+      txt(svg, lw - 8, yy + bh / 2, t, { anchor: 'end', fill: PAL.grafite, size: 11.5 });
+      svg.append('rect').attr('x', lw).attr('y', yy + 5).attr('height', bh - 10).attr('width', W - vw - lw).attr('rx', 4).attr('fill', '#F3F4F9');
+      svg.append('rect').attr('x', lw).attr('y', yy + 5).attr('height', bh - 10).attr('width', Math.max(2, x(r.value) - lw)).attr('rx', 4).attr('fill', r.color || o.color || PAL.violeta).attr('opacity', o.heat ? 0.35 + 0.65 * (r.value / mx) : 1);
+      txt(svg, W - vw + 8, yy + bh / 2, o.fmt(r.value) + (o.share ? '  ' + Math.round((r.value / total) * 100) + '%' : ''), { fill: PAL.grafite, weight: 500, size: 11.5 });
       svg.append('rect').attr('x', 0).attr('y', yy).attr('width', W).attr('height', bh).attr('fill', 'transparent')
-        .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev, svg.node()); tip.show(px * (el.clientWidth || W) / W, py, String(r.label), r.extra || [['Valor', o.fmt(r.value)]]); })
+        .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev, svg.node()); tip.show(px * (el.clientWidth || W) / W, py, String(r.label), r.extra || [['Valor', o.fmt(r.value)], ['Participação', Math.round((r.value / total) * 100) + '%']]); })
         .on('pointerleave', () => tip.hide());
+    });
+  }
+
+  /* Rosca: rows [{label, value, color}]; o.centro = {t, s} escreve no meio. Legenda ao lado (ou embaixo em telas estreitas). */
+  function donut(el, o) {
+    const rows = o.rows.filter((r) => r.value > 0); if (!rows.length) return empty(el);
+    const W0 = widthOf(el), side = W0 >= 440, size = side ? Math.min(190, W0 * 0.42) : Math.min(180, W0 - 40), legH = side ? 0 : rows.length * 20 + 6;
+    const H = Math.max(size + 16, side ? rows.length * 24 + 16 : 0) + legH, { svg, W } = base(el, H, o.label), total = d3.sum(rows, (r) => r.value);
+    const cx = side ? size / 2 + 14 : W / 2, cy = size / 2 + 8, R = size / 2, tip = tooltip(el);
+    const col = (r, i) => r.color || SERIES[i % SERIES.length], arc = d3.arc().innerRadius(R * 0.62).outerRadius(R).cornerRadius(3).padAngle(0.012);
+    const g = svg.append('g').attr('transform', `translate(${cx},${cy})`), data = d3.pie().sort(null).value((r) => r.value)(rows);
+    g.selectAll('path').data(data).join('path').attr('d', arc).attr('fill', (d, i) => col(d.data, i))
+      .on('pointermove', (ev, d) => { const [px, py] = d3.pointer(ev, svg.node()); tip.show(px * (el.clientWidth || W) / W, py, d.data.label, [['Valor', o.fmt(d.data.value)], ['Participação', (d.data.value / total * 100).toFixed(1).replace('.', ',') + '%']]); })
+      .on('pointerleave', () => tip.hide());
+    if (o.centro) { txt(svg, cx, cy - 6, o.centro.t, { anchor: 'middle', size: 17, weight: 700, fill: PAL.grafite }); txt(svg, cx, cy + 13, o.centro.s || '', { anchor: 'middle', size: 10.5 }); }
+    rows.forEach((r, i) => {
+      const lx = side ? size + 40 : 14, ly = side ? 14 + i * 24 : size + 22 + i * 20;
+      svg.append('rect').attr('x', lx).attr('y', ly - 5).attr('width', 10).attr('height', 10).attr('rx', 3).attr('fill', col(r, i));
+      let t = String(r.label); const mc = Math.floor(((side ? W - lx - 100 : W - 120) - 20) / 6.4); if (t.length > mc) t = t.slice(0, Math.max(1, mc - 1)) + '…';
+      txt(svg, lx + 18, ly, t, { fill: PAL.grafite, size: 11.5 });
+      txt(svg, W - 12, ly, Math.round(r.value / total * 100) + '%', { anchor: 'end', weight: 600, fill: PAL.grafite, size: 11.5 });
     });
   }
 
@@ -158,29 +215,46 @@
     const ext = bars_.flatMap((b) => (b.total ? [b.b] : [b.a, b.b]));
     let lo = d3.min(ext), hi = d3.max(ext); const pad = (hi - lo) * 0.3 || hi * 0.02 || 1; lo -= pad; hi += pad * 0.4;
     if (o.zero) lo = Math.min(0, lo);
-    const y0 = d3.scaleLinear([lo, hi], [0, 1]).nice(5), H = (o.H || 270) * ESC + 14, fmt = o.fmt || F.brlC, m = { t: 26, r: 10, b: 46, l: leftM(y0.ticks(5).map(fmt)) };
+    const y0 = d3.scaleLinear([lo, hi], [0, 1]).nice(4), H = (o.H || 260) * ESC + 14, fmt = o.fmt || F.brlC, m = { t: 26, r: 10, b: 46, l: leftM(y0.ticks(4).map(fmt)) };
     const { svg, W } = base(el, H, o.label);
-    const x = d3.scaleBand(bars_.map((b) => b.label), [m.l, W - m.r]).padding(0.25), y = d3.scaleLinear(y0.domain(), [H - m.b, m.t]);
-    grid(svg, y, m.l, W - m.r, y.ticks(5), fmt);
-    const tip = tooltip(el), ft = o.fmtTip || F.brl, fs = o.fmtTipS || F.brlS;
-    bars_.forEach((b) => {
+    const x = d3.scaleBand(bars_.map((b) => b.label), [m.l, W - m.r]).padding(0.3), y = d3.scaleLinear(y0.domain(), [H - m.b, m.t]);
+    grid(svg, y, m.l, W - m.r, y.ticks(4), fmt);
+    const tip = tooltip(el), ft = o.fmtTip || F.brl, fs = o.fmtTipS || F.brlS, g = svg.append('g');
+    bars_.forEach((b, i) => {
       const top = b.total ? y(b.b) : y(Math.max(b.a, b.b)), bot = b.total ? H - m.b : y(Math.min(b.a, b.b));
-      const col = b.total ? PAL.grafite : b.value >= 0 ? PAL.positivo : PAL.negativo;
-      svg.append('rect').attr('x', x(b.label)).attr('width', x.bandwidth()).attr('y', top).attr('height', Math.max(1.5, bot - top)).attr('fill', col)
+      const col = b.total ? PAL.grafite : b.value >= 0 ? PAL.positivo : PAL.negativo, cx = x(b.label) + x.bandwidth() / 2;
+      rbar(g, x(b.label), top, x.bandwidth(), Math.max(2, bot - top), 4, col);
+      if (i < bars_.length - 1) { const nx = bars_[i + 1], ly = y(b.b); svg.append('line').attr('x1', x(b.label) + x.bandwidth()).attr('x2', x(nx.label)).attr('y1', ly).attr('y2', ly).attr('stroke', PAL.cinza).attr('stroke-dasharray', '2 3'); }
+      svg.append('rect').attr('x', x(b.label)).attr('width', x.bandwidth()).attr('y', m.t).attr('height', H - m.t - m.b).attr('fill', 'transparent')
         .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev, svg.node()); tip.show(px * (el.clientWidth || W) / W, py, b.label, [[b.total ? 'Valor' : 'Variação', b.total ? ft(b.value) : fs(b.value)]]); })
         .on('pointerleave', () => tip.hide());
-      const cx = x(b.label) + x.bandwidth() / 2, str = b.total ? ft(b.value) : fs(b.value);
-      svg.append('text').attr('x', cx).attr('y', top - 5).attr('text-anchor', 'middle').attr('font-family', FONT).attr('font-size', LS).attr('fill', PAL.grafite).text(str);
-      const w = b.label.split(' '), t = svg.append('text').attr('x', cx).attr('y', H - m.b + 14).attr('text-anchor', 'middle').attr('font-family', FONT).attr('font-size', 11).attr('fill', PAL.eixo);
-      if (x.bandwidth() < 80 && w.length > 1) { t.append('tspan').attr('x', cx).text(w[0]); t.append('tspan').attr('x', cx).attr('dy', '1.15em').text(w.slice(1).join(' ')); } else t.text(b.label);
+      valor(svg, cx, top, b.total ? ft(b.value) : fs(b.value), 'up', false);
+      const w = b.label.split(' '), t = svg.append('text').attr('x', cx).attr('y', H - m.b + 15).attr('text-anchor', 'middle').attr('font-family', FONT).attr('font-size', 11).attr('fill', PAL.eixo);
+      if (x.bandwidth() < 84 && w.length > 1) { t.append('tspan').attr('x', cx).text(w[0]); t.append('tspan').attr('x', cx).attr('dy', '1.15em').text(w.slice(1).join(' ')); } else t.text(b.label);
     });
   }
 
-  /* SVG -> imagem JPEG (fundo branco) para o PDF */
+  /* Minigráfico dos cards: linha com área em degradê e ponto final. Devolve um elemento SVG. */
+  function spark(arr, o) {
+    o = o || {}; const ok = (arr || []).filter((v) => v != null && isFinite(v)); if (ok.length < 2) return null;
+    const W = o.w || 110, H = o.h || 34, p = 3, lo = Math.min(...ok), hi = Math.max(...ok), n = arr.length, col = o.color || PAL.violeta, ns = 'http://www.w3.org/2000/svg', id = 'sp' + (++UID);
+    const xs = (i) => p + (i * (W - 2 * p - 3)) / Math.max(1, n - 1), ys = (v) => (hi === lo ? H / 2 : H - p - ((v - lo) / (hi - lo)) * (H - 2 * p));
+    let d = '', first = null, last = null; arr.forEach((v, i) => { if (v == null || !isFinite(v)) return; d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1); if (!first) first = [xs(i), ys(v)]; last = [xs(i), ys(v)]; });
+    const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('class', 'spark'); svg.setAttribute('aria-hidden', 'true');
+    const defs = document.createElementNS(ns, 'defs'), lg = document.createElementNS(ns, 'linearGradient'); lg.setAttribute('id', id); lg.setAttribute('x1', 0); lg.setAttribute('x2', 0); lg.setAttribute('y1', 0); lg.setAttribute('y2', 1);
+    [['0%', 0.3], ['100%', 0]].forEach(([off, op]) => { const s = document.createElementNS(ns, 'stop'); s.setAttribute('offset', off); s.setAttribute('stop-color', col); s.setAttribute('stop-opacity', op); lg.append(s); }); defs.append(lg); svg.append(defs);
+    const area = document.createElementNS(ns, 'path'); area.setAttribute('d', d + `L${last[0].toFixed(1)} ${H}L${first[0].toFixed(1)} ${H}Z`); area.setAttribute('fill', `url(#${id})`); svg.append(area);
+    const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', col); path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-linecap', 'round'); svg.append(path);
+    const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', last[0]); c.setAttribute('cy', last[1]); c.setAttribute('r', '2.8'); c.setAttribute('fill', PAL.laranja); svg.append(c);
+    return svg;
+  }
+
+  /* SVG -> imagem (fundo branco) para o PDF. Embute a fonte Exo no SVG, senão o navegador troca por outra ao rasterizar. */
   function toImg(el, scale) {
     const svg = el.querySelector('svg'); if (!svg) return Promise.resolve(null);
     const vb = svg.getAttribute('viewBox').split(' ').map(Number), w = vb[2], h = vb[3];
     const clone = svg.cloneNode(true); clone.setAttribute('width', w); clone.setAttribute('height', h);
+    if (FONT_CSS) { const st = document.createElementNS('http://www.w3.org/2000/svg', 'style'); st.textContent = FONT_CSS; clone.insertBefore(st, clone.firstChild); }
     const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
     return new Promise((res) => {
       const img = new Image();
@@ -189,5 +263,5 @@
     });
   }
 
-  window.Charts = { PAL, SERIES, line, bars, hbar, waterfall, toImg, toPng: toImg, empty, setEscala: (v) => { ESC = v || 1; } };
+  window.Charts = { PAL, SERIES, FONT, line, bars, hbar, donut, waterfall, spark, toImg, toPng: toImg, empty, setEscala: (v) => { ESC = v || 1; }, setFontCss: (css) => { FONT_CSS = css || ''; } };
 })();

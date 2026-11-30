@@ -27,6 +27,7 @@
     n1: (v) => (v == null || isNaN(v) ? '-' : nf1.format(v)),
     nS: (v) => (v == null || isNaN(v) ? '-' : sg(v, nf0.format(Math.abs(v)))),
     pct: (v) => (v == null || isNaN(v) ? '-' : nf1.format(v * 100) + '%'),
+    pct0: (v) => (v == null || isNaN(v) ? '-' : Math.round(v * 100) + '%'),
     pct2: (v) => (v == null || isNaN(v) ? '-' : nf2.format(v * 100) + '%'),
     pctS: (v) => (v == null || isNaN(v) ? '-' : sg(v, nf1.format(Math.abs(v) * 100) + '%')),
     pp: (v) => (v == null || isNaN(v) ? '-' : sg(v, nf1.format(Math.abs(v) * 100) + ' p.p.')),
@@ -226,8 +227,8 @@
     for (const r of rows('EXTRATO')) {
       const d = ymd(r.data), m = ym(d); if (!m || m < inicio) continue;
       const t = num(r.total), b = num(r.boleto), c = num(r.cartao);
-      const e = ext[m] || (ext[m] = { total: 0, boleto: 0, cartao: 0, dias: 0 });
-      e.total += t != null ? t : (b || 0) + (c || 0); e.boleto += b || 0; e.cartao += c || 0; e.dias++;
+      const e = ext[m] || (ext[m] = { total: 0, boleto: 0, cartao: 0, dias: 0, porDia: {} });
+      const tv = t != null ? t : (b || 0) + (c || 0); e.total += tv; e.boleto += b || 0; e.cartao += c || 0; e.dias++; e.porDia[+d.slice(8, 10)] = (e.porDia[+d.slice(8, 10)] || 0) + tv;
       if (!extratoUlt || d > extratoUlt) extratoUlt = d;
     }
     for (const m of months) {
@@ -238,6 +239,19 @@
         Q.push({ nivel: 'aviso', texto: `Arrecadação de ${F.mes(m)}: o EXTRATO soma ${F.brl(e.total)} e a aba FINANCEIRO tem ${F.brl(f.arr)} (diferença ${F.brlS(dif)}). O site usa o EXTRATO.` });
         f.arr = e.total; f.inadInicial = f.fat - f.arr; f.recuperado = Math.max(0, f.inadInicial - (f.inadAberto || 0));
         if (f.pj != null) f.pf = f.arr - f.pj;
+      }
+    }
+    // mês em andamento (ex.: novembro): acumulado do EXTRATO, comparação com o mesmo ponto do mês anterior e projeção pela curva média dos meses completos
+    let vigente = null;
+    if (extratoUlt) {
+      const mv = ym(extratoUlt), ult = +extratoUlt.slice(8, 10), e = ext[mv];
+      if (e && (!months.includes(mv) || ult < daysIn(mv))) {
+        const completos = Object.keys(ext).filter((m) => m < mv && ext[m].dias >= daysIn(m));
+        const curva = []; for (let d = 1; d <= 31; d++) curva.push(avg(completos.map((m) => { let a = 0; for (let k = 1; k <= d; k++) a += ext[m].porDia[k] || 0; return ext[m].total ? a / ext[m].total : 0; })));
+        const frac = completos.length ? curva[ult - 1] : null, proj = frac > 0.05 ? e.total / frac : null, ant = addM(mv, -1), ea = ext[ant];
+        let antAte = null; if (ea) { antAte = 0; for (let k = 1; k <= ult; k++) antAte += ea.porDia[k] || 0; }
+        vigente = { m: mv, ate: extratoUlt, dia: ult, diasMes: daysIn(mv), arr: e.total, boleto: e.boleto, cartao: e.cartao, fracao: frac, projecao: proj, ant, antTotal: ea ? ea.total : null, antAteDia: antAte,
+          vsAnt: div(e.total - antAte, antAte), projVsAnt: ea ? div(proj - ea.total, ea.total) : null, porDia: e.porDia, antPorDia: ea ? ea.porDia : null, curva };
       }
     }
     if (Object.keys(ext).length) Q.push({ nivel: 'info', texto: `Arrecadação total vem da aba EXTRATO (soma diária), até ${F.data(extratoUlt)}.` });
@@ -277,7 +291,7 @@
     }
     const tickR = mapAno('TICKET_MEDIO', 'TICKET MÉDIO', (r) => num(r.ticketpj) != null);
     const tick = {};
-    for (const m of Object.keys(tickR)) tick[m] = { pj: num(tickR[m].ticketpj), pf: num(tickR[m].ticketpf), menspj: num(tickR[m].ticketmenspj), menspf: num(tickR[m].ticketmenspf) };
+    for (const m of Object.keys(tickR)) tick[m] = { menspj: num(tickR[m].ticketmenspj), menspf: num(tickR[m].ticketmenspf), instpj: num(tickR[m].ticketinstpj), instpf: num(tickR[m].ticketinstpf) }; // ticket das novas vendas; a coluna ticket_pf/ticket_pj (soma) não é usada
 
     // ----- pagamentos detalhados -----
     const pay = [];
@@ -428,7 +442,23 @@
     const conf = months.map((m) => ({ m, oficial: fin[m].arr, detalhado: detByM[m] || 0, dif: (detByM[m] || 0) - fin[m].arr }));
 
     return { cfg, inicio, hol, months, fin, rec, ass, tick, pay, canc, inst, ret, desc, equip, spc, just, pjc, svaByM, fimMes, cont, zeros, payByCod, tagsOf,
-      ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip, extratoUlt, cob: analisaCobranca(raw.COBRANCA, Q) };
+      ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip, extratoUlt, vigente, cob: analisaCobranca(raw.COBRANCA, Q) };
+  }
+
+  /* ---------------- pico de cancelamentos: qual cliente (ou qual padrão) explica um mês muito acima do normal ---------------- */
+  function picoCancelamentos(M, A) {
+    const por = {}; for (const c of M.canc) por[c.m] = (por[c.m] || 0) + 1;
+    const out = [], meses = Object.keys(por);
+    for (const m of A.ms) {
+      const outros = meses.filter((x) => x !== m).map((x) => por[x]), media = avg(outros), n = por[m] || 0;
+      if (media == null || !(n >= 2 * media && n - media >= 50)) continue;
+      const L = M.canc.filter((c) => c.m === m), ag = (key, lab) => { const o = new Map(); for (const c of L) { const k = key(c); o.set(k, (o.get(k) || 0) + 1); } return [...o].map(([k, q]) => ({ k: lab ? lab(k) : k, n: q, pct: q / L.length })).sort((a, b) => b.n - a.n); };
+      const cli = new Map(); for (const c of L) { const x = cli.get(c.id) || { cod: c.id, nome: c.cli || `Cliente ${c.id}`, tipo: c.tipo, n: 0, motivos: new Map(), planos: new Map() }; x.n++; x.motivos.set(c.motivo, (x.motivos.get(c.motivo) || 0) + 1); x.planos.set(c.plano, (x.planos.get(c.plano) || 0) + 1); cli.set(c.id, x); }
+      const top = [...cli.values()].sort((a, b) => b.n - a.n).slice(0, 5).map((x) => ({ cod: x.cod, nome: x.nome, tipo: x.tipo, n: x.n, pct: x.n / L.length, motivo: [...x.motivos].sort((a, b) => b[1] - a[1])[0][0], plano: [...x.planos].sort((a, b) => b[1] - a[1])[0][0] }));
+      out.push({ m, n, media, mult: n / media, clientes: cli.size, top, top1: top[0].pct, top3: sum(top.slice(0, 3), (t) => t.pct), concentrado: top[0].pct >= 0.3,
+        motivos: ag((c) => c.motivo).slice(0, 3), planos: ag((c) => c.plano || 'NÃO INFORMADO').slice(0, 3), cidades: ag((c) => c.cidade, (k) => M.cidLabel(k)).slice(0, 3), tipos: ag((c) => c.tipo) });
+    }
+    return out;
   }
 
   /* ---------------- análise de um período ---------------- */
@@ -498,7 +528,7 @@
         pf: f.pf, pj: f.pj, outrosPj: f.outrosPj, grupo: f.grupo, brisanet: f.brisanet, sl: f.sl, j4: f.j4, boleto: f.boleto, cartao: f.cartao, inadPf: f.inadPf, inadPj: f.inadPj,
         pfPct: div(f.pf, f.arr), pjPct: div(f.pj, f.arr), grupoPct: div(f.grupo, f.arr), grupoPctPj: div(f.grupo, f.pj), sva: M.svaByM[m] || 0, svaPct: div(M.svaByM[m] || 0, f.arr), pfSobrePj: div(f.pf, f.pj),
         ativo: M.ass[m] ? M.ass[m].ativo : null, churn: M.ass[m] ? M.ass[m].churn : null, churnPf: M.ass[m] ? M.ass[m].churnPf : null, churnPj: M.ass[m] ? M.ass[m].churnPj : null,
-        mensalidade: M.rec[m] ? M.rec[m].mensalidade : null, instalacao: M.rec[m] ? M.rec[m].instalacao : null, ticketPj: M.tick[m] ? M.tick[m].pj : null, ticketPf: M.tick[m] ? M.tick[m].pf : null,
+        mensalidade: M.rec[m] ? M.rec[m].mensalidade : null, instalacao: M.rec[m] ? M.rec[m].instalacao : null, ticketMensPj: M.tick[m] ? M.tick[m].menspj : null, ticketMensPf: M.tick[m] ? M.tick[m].menspf : null, ticketInstPj: M.tick[m] ? M.tick[m].instpj : null, ticketInstPf: M.tick[m] ? M.tick[m].instpf : null,
         cancel: cs.length, cancelPf: by(cs, 'PF'), cancelPj: by(cs, 'PJ'), cancelBris: by(cs, 'BRISANET'), cancelMens: sum(cs, (c) => c.valor),
         inst: is.length, instPf: by(is, 'PF'), instPj: by(is, 'PJ'), instBris: by(is, 'BRISANET'),
         saldo: is.length - cs.length, ret: M.ret.filter((x) => x.m === m).length,
@@ -575,6 +605,8 @@
     const grpId = (rows) => { const o = new Map(); for (const r of rows) { const x = o.get(r.id) || { k: r.id, nome: r.cli || `Cliente ${r.id}`, n: 0, v: 0 }; x.n++; x.v += r.valor || 0; o.set(r.id, x); } return [...o.values()]; };
     A.cancClientes = grpId(cA.filter((c) => c.tipo !== 'PF')).filter((x) => x.n >= 5).sort((a, b) => b.n - a.n);
     A.cancTotal = cA.length;
+    A.prev = n >= 2 ? A.serie[n - 2] : null;
+    A.picoCanc = picoCancelamentos(M, A);
     A.retMotivos = grp(M.ret.filter((r) => inP(ms, r)), (r) => r.motivo);
     // instalações por plano
     A.instPlanos = grp(M.inst.filter((r) => inP(ms, r)), (r) => r.plano || 'NÃO INFORMADO', (r) => r.mens);
