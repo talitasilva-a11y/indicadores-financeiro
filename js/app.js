@@ -188,10 +188,11 @@
   function secReceita() {
     const ult = mesFechado(), prev = A.prev, k = A.k, pr = prev ? ` vs ${mesAbrev(prev.m)}` : '';
     const S = section('receita', 'Receita e segmentos', 'Quem sustenta a arrecadação: pessoa física, PJ, Grupo Brisanet e SVA.');
-    const seg = (l, key, extra) => ({ l, v: F.brl(ult[key]), tag: mesAbrev(ult.m), delta: prev && dRel(ult[key], prev[key], 1, pr), d: extra, rows: [['Período', F.brl(k[key])]], spark: A.serie.map((s) => s[key]) });
+const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
+    const seg = (l, key, extra) => { const q = parte(key), u = q || ult; return { l, v: F.brl(u[key]), tag: q ? `${mesAbrev(q.m)} · em andamento` : mesAbrev(ult.m), parcial: !!q, delta: q ? dRel(q[key], ult[key], 1, `vs ${mesAbrev(ult.m)} fechado`) : prev && dRel(ult[key], prev[key], 1, pr), d: extra(u), rows: (q ? [[`${mesAbrev(ult.m)} fechado`, F.brl(ult[key])]] : []).concat([['Período', F.brl(k[key])]]), spark: A.serie.map((s) => s[key]) }; };
     S.sec.append(kpiGrid(S, [
-      seg('Pessoa física', 'pf', `${F.pct(ult.pfPct)} da arrecadação`), seg('PJ demais', 'outrosPj', `${F.pct(ult.outrosPj / ult.arr)} da arrecadação`),
-      seg('Grupo Brisanet', 'grupo', `${F.pct(ult.grupoPct)} do total · ${F.pct(ult.grupoPctPj)} dos PJ`), seg('SVA (Rosa Master)', 'sva', `${F.pct2(ult.svaPct)} da arrecadação`),
+      seg('Pessoa física', 'pf', (u) => `${F.pct(u.pfPct)} da arrecadação`), seg('PJ demais', 'outrosPj', (u) => `${F.pct(u.outrosPj / u.arr)} da arrecadação`),
+      seg('Grupo Brisanet', 'grupo', (u) => `${F.pct(u.grupoPct)} do total${u.grupoPctPj != null ? ` · ${F.pct(u.grupoPctPj)} dos PJ` : ''}`), seg('SVA (Rosa Master)', 'sva', (u) => `${F.pct2(u.svaPct)} da arrecadação`),
       { l: 'Concentração dos maiores PJ', v: F.pct(A.top3), d: 'os 3 maiores clientes PJ', rows: [['10 maiores', F.pct(A.top10)], ['PJ que pagaram no período', F.n(A.nPjPagantes)]] },
       (() => { const v = M.vigente; return v
         ? { l: 'Cartão (extrato)', v: F.brl(v.cartao), tag: `${mesAbrev(v.m)} · até ${diaMes(v.ate)}`, parcial: true, delta: dRel(v.cartao, ult.cartao, 1, `vs ${mesAbrev(ult.m)} fechado`), d: `${F.pct(v.cartao / (v.arr || 1))} da arrecadação`, rows: [[`${mesAbrev(ult.m)} fechado`, F.brl(ult.cartao)], ['Período', F.brl(k.cartao)]], spark: A.serie.map((s) => s.cartao) }
