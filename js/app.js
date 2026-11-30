@@ -60,8 +60,18 @@
     }))));
     const tabela = h('div', { class: 'tw' }, h('table', { class: 'tab' }, thead, tb));
     const body = rows.length > (o.max || 6) ? h('details', { class: 'tabdet' }, h('summary', { text: `Ver tabela (${rows.length} linhas)` }), tabela) : tabela;
-    S.rs.items.push({ type: 'table', title, head: cols.map((c) => c.h), rows: rows.map((r) => cols.map((c) => { const t = c.p ? c.p(r) : c.f(r); return t == null ? '-' : String(t); })), align: cols.map((c) => (c.n ? 'right' : 'left')), nota: o.nota && o.nota.length <= 120 ? o.nota : null });
+    if (!o.semRelatorio) S.rs.items.push({ type: 'table', title, head: cols.map((c) => c.h), rows: rows.map((r) => cols.map((c) => { const t = c.p ? c.p(r) : c.f(r); return t == null ? '-' : String(t); })), align: cols.map((c) => (c.n ? 'right' : 'left')), nota: o.nota && o.nota.length <= 120 ? o.nota : null });
     return card(title, body, o.nota, 'tabela ' + (o.cls || ''));
+  }
+  /* tabela com seletor de mês: o relatório (PDF) usa o mês padrão (mês vigente, se houver). make(m) devolve { cols, rows, o } */
+  function tableMes(S, title, meses, padrao, make, nota) {
+    if (!meses.length) { const x = make(padrao); return tableCard(S, title, x.cols, x.rows, x.o); }
+    const def = meses.includes(padrao) ? padrao : meses[meses.length - 1], dentro = h('div');
+    const sel = h('select', { class: 'sel-mes', 'aria-label': `Mês de ${title}` }, meses.slice().reverse().map((m) => { const o = h('option', { value: m, text: F.mes(m) + (M.vigente && m === M.vigente.m && M.parcial === m ? ' (em andamento)' : '') }); if (m === def) o.selected = true; return o; }));
+    const monta = (m, reg) => { const x = make(m); return tableCard(S, `${title} (${F.mes(m)})`, x.cols, x.rows, { ...x.o, semRelatorio: !reg }); };
+    let atual = monta(def, true); dentro.append(atual);
+    sel.addEventListener('change', () => { const novo = monta(sel.value, false); atual.replaceWith(novo); atual = novo; });
+    return h('div', { class: 'tab-sel' }, h('label', { class: 'sel-l' }, h('span', { text: 'Mês: ' }), sel), dentro);
   }
   function text(S, lines, title, o) {
     o = o || {};
@@ -119,8 +129,11 @@
     const S = section('visao', 'Visão geral', `${F.per(A.ms)}${vig ? ` · mês vigente: ${F.mes(vig.m)}, até ${diaMes(vig.ate)}` : ''}`);
     const pr = prev ? ` vs ${mesAbrev(prev.m)}` : '';
     const recPct = (s) => (s && s.inadIni ? s.recup / s.inadIni : null);
+    let proj = null, bt = null;
+    if (vig && vig.parcial) { try { bt = FM.backtestProjecao(M); proj = FM.projecaoMes(M, vig.m, vig.dia); } catch (e) { proj = null; } }
+    const projPad = proj && proj.ritmo ? (proj.ajustada != null && FM.metodoPara(bt, vig.dia) === 'ajustada' ? proj.ajustada : proj.ritmo) : vig && vig.projecao;
     const arr = vig
-      ? { l: 'Arrecadação (extrato)', v: F.brl(vig.arr), tag: `${mesAbrev(vig.m)} · até ${diaMes(vig.ate)}`, parcial: true, delta: dRel(vig.arr, vig.antAteDia, 1, `vs ${mesAbrev(vig.ant)} até o dia ${vig.dia}`), d: vig.projecao ? `Projeção do mês: ${F.brl(vig.projecao)} (${F.pctS(vig.projVsAnt)} vs ${mesAbrev(vig.ant)})` : '',
+      ? { l: 'Arrecadação (extrato)', v: F.brl(vig.arr), tag: `${mesAbrev(vig.m)} · até ${diaMes(vig.ate)}`, parcial: true, delta: dRel(vig.arr, vig.antAteDia, 1, `vs ${mesAbrev(vig.ant)} até o dia ${vig.dia}`), d: projPad ? `Projeção do mês: ${F.brl(projPad)} (${vig.antTotal ? F.pctS((projPad - vig.antTotal) / vig.antTotal) : '-'} vs ${mesAbrev(vig.ant)})` : '',
         rows: [[`${mesAbrev(ult.m)} fechado`, F.brl(ult.arr)]].concat(per2(k.arr, A.n)), spark: A.serie.map((s) => s.arr) }
       : { l: 'Arrecadação (extrato)', v: F.brl(ult.arr), tag: mesAbrev(ult.m), delta: prev && dRel(ult.arr, prev.arr, 1, pr), rows: per2(k.arr, A.n), spark: A.serie.map((s) => s.arr) };
     const itens = [arr,
@@ -134,12 +147,23 @@
 
     const al = A.atencao.filter((a) => a.nivel !== 'baixo').slice(0, 3).map((a) => ({ nivel: NIVEL[a.nivel] || 'baixa', t: '', s: a.texto }));
     if (A.picoCanc.length) { const p = A.picoCanc[0]; al.unshift({ nivel: 'alta', t: `Cancelamentos em ${F.mes(p.m)}`, s: `${F.n(p.n)} placas, ${F.n1(p.mult)}× a média (${F.n(Math.round(p.media))}). ${p.concentrado ? `${F.pct(p.top1)} de um só cliente.` : 'Espalhado entre vários clientes.'}` }); }
-    if (vig && vig.projecao) al.push({ nivel: 'baixa', t: `Novembro até ${diaMes(vig.ate)}`, s: `${F.brl(vig.arr)} arrecadados (${F.pctS(vig.vsAnt)} vs ${mesAbrev(vig.ant)} no mesmo ponto). Projeção de fechamento: ${F.brl(vig.projecao)}.` });
+    if (vig && projPad) al.push({ nivel: 'baixa', t: `Novembro até ${diaMes(vig.ate)}`, s: `${F.brl(vig.arr)} arrecadados (${F.pctS(vig.vsAnt)} vs ${mesAbrev(vig.ant)} no mesmo ponto). Projeção de fechamento: ${F.brl(projPad)}.` });
     if (al.length) S.sec.append(alertas(S, al.slice(0, 5)));
 
-    const rows = linhas(), comNov = vig ? rows.concat([{ x: vig.m, arr: vig.arr, _parcial: true }]) : rows;
-    S.sec.append(grade(chartCard(S, 'Faturamento, arrecadação e inadimplência', (el) => C.bars(el, { rows: comNov, parcial: '_parcial', series: [{ key: 'fat', label: 'Faturamento', color: PAL.violetaClaro }, { key: 'arr', label: 'Arrecadação', color: PAL.violeta }], line: { key: 'inadAbPct', label: 'Inadimplência em aberto (% do faturamento)', color: PAL.laranja, fmt: (v) => F.pct(v), fmtTip: F.pct2 }, fmt: F.brlC, fmtTip: F.brl, labels: false, H: 270, label: 'Faturamento, arrecadação e inadimplência por mês' }),
-      { legend: [['Faturamento', PAL.violetaClaro], ['Arrecadação', PAL.violeta], ['Inadimplência em aberto (%)', PAL.laranja]].concat(vig ? [[`${mesAbrev(vig.m)}: mês em andamento`, PAL.violetaClaro]] : []), nota: vig ? 'A barra tracejada é o mês em andamento (acumulado do extrato).' : '' })));
+    if (proj && proj.ritmo) {
+      const met = proj.ajustada != null ? FM.metodoPara(bt, vig.dia) : 'ritmo';
+      const linhasP = [{ k: 'Projeção pelo ritmo', pad: met === 'ritmo', v: proj.ritmo, d: `acumulado ${F.brl(proj.acum)} ÷ ${F.pct(proj.fracao)} (parcela do mês que costuma estar arrecadada até o dia ${vig.dia})` }];
+      if (proj.ajustada != null) linhasP.push({ k: 'Projeção ajustada (instalações e cancelamentos)', pad: met === 'ajustada', v: proj.ajustada, d: `ritmo ${F.brlS(proj.ajuste)}: instalações ${F.brlS(proj.ajusteInst)} e cancelamentos ${F.brlS(proj.ajusteCanc)} em relação à média dos meses anteriores` });
+      const q = bt ? bt.por.slice().sort((a, b) => Math.abs(a.dia - vig.dia) - Math.abs(b.dia - vig.dia))[0] : null;
+      S.sec.append(tableCard(S, `Projeção de ${F.mes(vig.m)}`, [{ h: 'Método', f: (r) => r.k + (r.pad ? ' (padrão)' : '') }, { h: 'Fechamento projetado', n: 1, f: (r) => F.brl(r.v) }, { h: 'vs ' + mesAbrev(vig.ant), n: 1, f: (r) => (vig.antTotal ? F.pctS((r.v - vig.antTotal) / vig.antTotal) : '-') }, { h: 'Como foi calculado', f: (r) => r.d }], linhasP,
+        { max: 4, nota: bt ? `Teste retroativo (${bt.meses.length} meses fechados, projeções refeitas nos dias ${bt.por.map((x) => x.dia).join(', ')}): erro médio do ritmo ${F.pct(bt.mapeRitmo)} e do ajustado ${F.pct(bt.mapeAjustada)}${q ? `; no dia testado mais próximo de hoje (${q.dia}) foi ${F.pct(q.ritmo)} (ritmo) x ${F.pct(q.ajustada)} (ajustado)` : ''}. O padrão é o método de menor erro nesse ponto. O ajuste soma só a diferença de instalações e cancelamentos do mês em relação à média histórica, para não contar duas vezes. Primeira fatura = ticket da instalação + ticket da mensalidade; Brisanet paga 2 meses depois (R$ 250,00 + R$ 79,90); contingentes não entram nas perdas.` : 'Sem histórico suficiente para o teste retroativo.' }));
+    }
+    const rows = linhas(), comNov = A.parcial ? rows.concat([{ ...A.parcial, x: A.parcial.m, _parcial: true }]) : vig ? rows.concat([{ x: vig.m, arr: vig.arr, _parcial: true }]) : rows;
+    // projeção de cada mês: o que o método padrão projetaria no mesmo ponto do mês (dia do extrato atual), comparável com a arrecadação realizada
+    const diaProj = vig ? vig.dia : 20, btP = bt || (() => { try { return FM.backtestProjecao(M); } catch (e) { return null; } })(), metG = btP ? FM.metodoPara(btP, diaProj) : 'ritmo';
+    comNov.forEach((r) => { try { const q = FM.projecaoMes(M, r.x, diaProj); r.proj = q ? (metG === 'ajustada' && q.ajustada != null ? q.ajustada : q.ritmo) : null; } catch (e) { r.proj = null; } });
+    S.sec.append(grade(chartCard(S, 'Faturamento, arrecadação e inadimplência', (el) => C.bars(el, { rows: comNov, parcial: '_parcial', line2: { key: 'proj', label: `Projeção da arrecadação (feita no dia ${diaProj})`, color: PAL.grafite, fmtTip: F.brl }, series: [{ key: 'fat', label: 'Faturamento', color: PAL.violetaClaro }, { key: 'arr', label: 'Arrecadação', color: PAL.violeta }], line: { key: 'inadAbPct', label: 'Inadimplência em aberto (% do faturamento)', color: PAL.laranja, fmt: (v) => F.pct(v), fmtTip: F.pct2 }, fmt: F.brlC, fmtTip: F.brl, labels: false, H: 270, label: 'Faturamento, arrecadação e inadimplência por mês' }),
+      { legend: [['Faturamento', PAL.violetaClaro], ['Arrecadação', PAL.violeta], ['Inadimplência em aberto (%)', PAL.laranja], [`Projeção da arrecadação (dia ${diaProj})`, PAL.grafite]].concat(vig ? [[`${mesAbrev(vig.m)}: mês em andamento`, PAL.violetaClaro]] : []), nota: (vig ? 'A barra tracejada é o mês em andamento (acumulado do extrato). ' : '') + `A linha tracejada escura é a projeção que o método padrão faria de cada mês no dia ${diaProj}, para comparar com a arrecadação que realmente veio. Os primeiros meses não têm histórico para projetar.` })));
     const g2 = [chartCard(S, 'Quem paga: PF, PJ e Grupo Brisanet', (el) => C.bars(el, { rows, pct100: true, series: [{ key: 'pf', label: 'Pessoa física', color: PAL.violeta }, { key: 'outrosPj', label: 'PJ demais', color: PAL.violetaClaro }, { key: 'grupo', label: 'Grupo Brisanet', color: PAL.laranja }], fmt: F.brlC, fmtTip: F.brl, labels: false, label: 'Participação de cada segmento na arrecadação por mês' }), { legend: [['Pessoa física', PAL.violeta], ['PJ demais', PAL.violetaClaro], ['Grupo Brisanet', PAL.laranja]] })];
     if (A.cmp) {
       const base = A.segmentos.reduce((a, s) => a + (s.base || 0), 0), atual = A.segmentos.reduce((a, s) => a + s.atual, 0);
@@ -176,7 +200,7 @@
     const rows = linhas(), cor = [PAL.violeta, PAL.violetaClaro, PAL.laranja];
     S.sec.append(grade3(
       chartCard(S, 'Arrecadação por segmento', (el) => C.bars(el, { rows, stacked: true, series: [{ key: 'pf', label: 'Pessoa física', color: cor[0] }, { key: 'outrosPj', label: 'PJ demais', color: cor[1] }, { key: 'grupo', label: 'Grupo Brisanet', color: cor[2] }], fmt: F.brlC, fmtTip: F.brl, label: 'Arrecadação por segmento e mês' }), { legend: [['Pessoa física', cor[0]], ['PJ demais', cor[1]], ['Grupo Brisanet', cor[2]]] }),
-      chartCard(S, 'Participação na arrecadação', (el) => C.line(el, { rows, zero: true, series: [{ key: 'grupoPct', label: 'Grupo Brisanet', color: PAL.laranja }, { key: 'pfPct', label: 'Pessoa física', color: PAL.violeta, area: true }, { key: 'svaPct', label: 'SVA', color: PAL.grafite }], fmt: (v) => F.pct(v), fmtTip: F.pct2, label: 'Participação de cada segmento' }), { legend: [['Grupo Brisanet', PAL.laranja], ['Pessoa física', PAL.violeta], ['SVA', PAL.grafite]] }),
+      chartCard(S, 'Participação na arrecadação', (el) => C.line(el, { rows, zero: true, series: [{ key: 'pfPct', label: 'Pessoa física', color: PAL.violeta, area: true }, { key: 'outrosPjPct', label: 'Outros PJ', color: PAL.violetaClaro }, { key: 'grupoPct', label: 'Grupo Brisanet', color: PAL.laranja }, { key: 'svaPct', label: 'SVA', color: PAL.grafite }], fmt: (v) => F.pct(v), fmtTip: F.pct2, label: 'Participação de cada segmento' }), { legend: [['Pessoa física', PAL.violeta], ['Outros PJ', PAL.violetaClaro], ['Grupo Brisanet', PAL.laranja], ['SVA', PAL.grafite]] }),
       chartCard(S, 'Grupo Brisanet por empresa', (el) => C.bars(el, { rows, stacked: true, series: [{ key: 'brisanet', label: 'Brisanet', color: PAL.laranja }, { key: 'sl', label: 'S&L Locadora', color: PAL.laranjaClaro }, { key: 'j4', label: '4J Telecom', color: PAL.grafite }], fmt: F.brlC, fmtTip: F.brl, label: 'Arrecadação do Grupo Brisanet por empresa' }), { legend: [['Brisanet', PAL.laranja], ['S&L Locadora', PAL.laranjaClaro], ['4J Telecom', PAL.grafite]] }),
       chartCard(S, 'Pessoa física: pagantes e valor médio por pagamento', (el) => C.bars(el, { rows, series: [{ key: 'pagantesPF', label: 'Clientes PF que pagaram', color: PAL.violetaClaro }], line: { key: 'ticketPagPF', label: 'Média por pagamento', color: PAL.laranja, fmt: (v) => 'R$ ' + Math.round(v), fmtTip: F.brl2 }, fmt: F.n, label: 'Pagantes PF e valor médio por pagamento' }), { legend: [['Clientes PF que pagaram', PAL.violetaClaro], ['Média por pagamento (R$)', PAL.laranja]] }),
       chartCard(S, 'Concentração dos clientes PJ', (el) => C.donut(el, { rows: [{ label: '3 maiores', value: A.top3, color: PAL.laranja }, { label: '4º ao 10º', value: Math.max(0, A.top10 - A.top3), color: PAL.violeta }, { label: 'Demais PJ', value: Math.max(0, 1 - A.top10), color: PAL.violetaClaro }], fmt: (v) => F.pct(v), centro: { t: F.pct(A.top10), s: 'nos 10 maiores' }, label: 'Concentração da arrecadação nos maiores PJ' }), { H: 210 }),
@@ -189,7 +213,8 @@
     S.sec.append(tableCard(S, 'Ticket médio das novas vendas, mês a mês', [{ h: 'Mês', f: (r) => F.mes(r.m) }, { h: 'Mensalidade PF', n: 1, f: (r) => F.brl2(r.ticketMensPf) }, { h: 'Mensalidade PJ', n: 1, f: (r) => F.brl2(r.ticketMensPj) }, { h: 'Instalação PF', n: 1, f: (r) => F.brl2(r.ticketInstPf) }, { h: 'Instalação PJ', n: 1, f: (r) => F.brl2(r.ticketInstPj) }], A.serie,
       { max: 4, nota: 'Ticket das novas vendas: mensalidade e instalação cobradas aos clientes instalados no mês, separadas (não somadas). PF vem da aba INSTALAÇÕES; PJ, da aba TICKET MÉDIO.' }));
     S.sec.append(tableCard(S, 'Pessoa física e PJ, mês a mês', [{ h: 'Mês', f: (r) => F.mes(r.m) }, { h: 'Arrecadação total', n: 1, f: (r) => F.brl(r.arr) }, { h: 'PF', n: 1, f: (r) => F.brl(r.pf) }, { h: 'PF % total', n: 1, f: (r) => F.pct(r.pfPct) }, { h: 'PJ', n: 1, f: (r) => F.brl(r.pj) }, { h: 'PJ % total', n: 1, f: (r) => F.pct(r.pjPct) }, { h: 'PF ÷ PJ', n: 1, f: (r) => F.pct(r.pfSobrePj) }], A.serie, { max: 4, nota: 'PF ÷ PJ: quanto a pessoa física arrecada para cada R$ 1,00 de PJ.' }));
-    S.sec.append(tableCard(S, 'Grupo Brisanet e SVA, mês a mês', [{ h: 'Mês', f: (r) => F.mes(r.m) }, { h: 'Grupo Brisanet', n: 1, f: (r) => F.brl(r.grupo) }, { h: 'Grupo % total', n: 1, f: (r) => F.pct(r.grupoPct) }, { h: 'Grupo % PJ', n: 1, f: (r) => F.pct(r.grupoPctPj) }, { h: 'SVA', n: 1, f: (r) => F.brl(r.sva) }, { h: 'SVA % total', n: 1, f: (r) => F.pct2(r.svaPct) }], A.serie, { max: 4, nota: 'Grupo Brisanet = Brisanet, S&L e 4J. O SVA vem da aba ARRECADAÇÃO DETALHADA (código 17123).' }));
+    const gRows = A.serie.concat(A.parcial ? [A.parcial] : []);
+    S.sec.append(tableCard(S, 'Grupo Brisanet e SVA, mês a mês', [{ h: 'Mês', f: (r) => F.mes(r.m) + (r._parcial ? ' (em andamento)' : '') }, { h: 'Grupo Brisanet', n: 1, f: (r) => F.brl(r.grupo) }, { h: 'Grupo (% da arrecadação)', n: 1, f: (r) => F.pct(r.grupoPct) }, { h: 'Grupo (% dos PJ)', n: 1, f: (r) => F.pct(r.grupoPctPj) }, { h: 'SVA', n: 1, f: (r) => F.brl(r.sva) }, { h: 'SVA (% da arrecadação)', n: 1, f: (r) => F.pct2(r.svaPct) }], gRows, { max: 4, nota: 'Grupo Brisanet = Brisanet, S&L e 4J e SVA = Rosa Master; os dois vêm da aba ARRECADAÇÃO DETALHADA, somando os pagamentos dos códigos. "% da arrecadação" divide pelo total do extrato; "% dos PJ" divide só pela arrecadação PJ.' }));
     S.sec.append(tableCard(S, 'Pessoa física mês a mês', [{ h: 'Mês', f: (r) => F.mes(r.m) }, { h: 'Arrecadação PF', n: 1, f: (r) => F.brl(r.pf) }, { h: 'Pagantes', n: 1, f: (r) => F.n(r.pagantesPF) }, { h: 'Pagamentos', n: 1, f: (r) => F.n(r.pagamentosPF) }, { h: 'Média por pagamento', n: 1, f: (r) => F.brl2(r.ticketPagPF) }, { h: 'Em aberto PF', n: 1, f: (r) => F.brl(r.inadPf) }], A.serie, { max: 4 }));
     return S;
   }
@@ -222,9 +247,14 @@
     } else S.sec.append(note(S, 'Escolha um período com pelo menos 2 meses (ou um mês que tenha mês anterior) para ver a ponte e as listas de quem parou ou pagou a mais.'));
     const cel = (o) => (o.n ? `${F.n(o.n)} · ${F.brl(-o.v)}` : '-');
     S.sec.append(tableCard(S, 'Quem deixou de pagar de um mês para o outro', [{ h: 'Transição', f: (r) => `${F.mesC(r.de)} para ${F.mesC(r.para)}` }, { h: 'Deixaram de pagar', f: (r) => cel({ n: r.b.parou.length, v: r.b.total.parou }) }, { h: 'Voltaram a pagar depois', f: (r) => cel(r.voltaram) }, { h: 'Pararam de vez', f: (r) => cel(r.deVez) }, { h: 'Ainda sem pagar no último mês', f: (r) => cel(r.aguardando) }], A.pjTrans, { max: 4, nota: 'Cada célula mostra a quantidade de clientes e o valor que pagavam no mês anterior. "Pararam de vez": não pagaram em nenhum mês seguinte da base.' }));
-    S.sec.append(tableCard(S, 'Pagamentos acima do padrão do próprio cliente', [colCod, colNome(), { h: 'Mês', f: (r) => F.mes(r.m) }, { h: 'Pagou', n: 1, f: (r) => F.brl(r.valor) }, { h: 'Média nos outros meses', n: 1, f: (r) => F.brl(r.media) }, { h: 'Acima da média', n: 1, f: (r) => F.brlS(r.excesso), heat: (r) => r.excesso }], A.atipicos.slice(0, 15), { max: 5, vazio: 'Nenhum pagamento PJ ficou 50% acima da média do cliente (com diferença mínima de R$ 500).', nota: 'Critério: pagamento maior que 1,5 vez a média dos outros meses do cliente, com diferença de pelo menos R$ 500. Pode ser fatura acumulada ou cobrança extra.' }));
-    S.sec.append(tableCard(S, 'Mudança no dia habitual de pagamento (PJ)', [colCod, colNome(), { h: 'Mês', f: (r) => F.mes(r.m) }, { h: 'Dia habitual', n: 1, f: (r) => F.n1(r.hab) }, { h: 'Dia em que pagou', n: 1, f: (r) => F.n1(r.dia) }, { h: 'Diferença (dias)', n: 1, f: (r) => F.nS(Math.round(r.dif)) }, { h: 'Valor', n: 1, f: (r) => F.brl(r.valor) }], A.mudaDia.slice(0, 20), { max: 5, vazio: 'Nenhum cliente PJ mudou o dia habitual de pagamento em 7 dias ou mais.', nota: 'Dia habitual = média do dia do mês em que o cliente pagou nos outros meses (clientes com pelo menos 3 meses de pagamento). Quem antecipa ou atrasa pode parecer que "parou" ou "pagou a mais" na virada do mês.' }));
-    S.sec.append(tableCard(S, 'Clientes PJ de fim de mês no período', [{ h: 'Data do pagamento', f: (r) => F.data(r.d) }, colCod, colNome(), { h: 'Valor', n: 1, f: (r) => F.brl(r.v), heat: (r) => r.v }, { h: 'Entra no extrato em', f: (r) => F.data(r.extrato) }], A.fimMes.slice().sort((a, b2) => b2.v - a.v).slice(0, 40), { max: 6, nota: A.fimMes.length > 40 ? `Mostrando os 40 maiores de ${A.fimMes.length} pagamentos.` : '' }));
+    const mesesPJ = FM.mesesComPagamento(M), padPJ = M.vigente ? M.vigente.m : mesesPJ[mesesPJ.length - 1], pm = {};
+    const pjm = (m) => pm[m] || (pm[m] = FM.pjPorMes(M, m)), emAnd = (m) => M.parcial === m ? ' O mês ainda está em andamento: os números mudam a cada atualização.' : '';
+    S.sec.append(tableMes(S, 'Pagamentos acima do padrão do próprio cliente', mesesPJ, padPJ, (m) => ({ cols: [colCod, colNome(), { h: 'Pagou', n: 1, f: (r) => F.brl(r.valor) }, { h: 'Média nos outros meses', n: 1, f: (r) => F.brl(r.media) }, { h: 'Acima da média', n: 1, f: (r) => F.brlS(r.excesso), heat: (r) => r.excesso }], rows: pjm(m).atipicos.slice(0, 15),
+      o: { max: 5, vazio: 'Nenhum pagamento PJ ficou 50% acima da média do cliente neste mês (diferença mínima de R$ 500).', nota: 'Critério: pagamento maior que 1,5 vez a média dos outros meses fechados do cliente, com diferença de pelo menos R$ 500. Pode ser fatura acumulada ou cobrança extra.' + emAnd(m) } })));
+    S.sec.append(tableMes(S, 'Mudança no dia habitual de pagamento (PJ)', mesesPJ, padPJ, (m) => ({ cols: [colCod, colNome(), { h: 'Dia habitual', n: 1, f: (r) => F.n1(r.hab) }, { h: 'Dia em que pagou', n: 1, f: (r) => F.n1(r.dia) }, { h: 'Diferença (dias)', n: 1, f: (r) => F.nS(Math.round(r.dif)) }, { h: 'Valor', n: 1, f: (r) => F.brl(r.valor) }], rows: pjm(m).mudaDia.slice(0, 20),
+      o: { max: 5, vazio: 'Nenhum cliente PJ mudou o dia habitual de pagamento em 7 dias ou mais neste mês.', nota: 'Dia habitual = média do dia do mês em que o cliente pagou nos outros meses fechados (clientes com pelo menos 2 outros meses). Quem antecipa ou atrasa pode parecer que "parou" ou "pagou a mais" na virada do mês.' + emAnd(m) } })));
+    S.sec.append(tableMes(S, 'Clientes PJ de fim de mês', mesesPJ, padPJ, (m) => ({ cols: [{ h: 'Data do pagamento', f: (r) => F.data(r.d) }, colCod, colNome(), { h: 'Valor', n: 1, f: (r) => F.brl(r.v), heat: (r) => r.v }, { h: 'Entra no extrato em', f: (r) => F.data(r.extrato) }], rows: pjm(m).fimMes.slice(0, 40),
+      o: { max: 6, vazio: 'Nenhum pagamento PJ de fim de mês (crédito só no mês seguinte) neste mês.' + emAnd(m), nota: pjm(m).fimMes.length ? `${F.n(pjm(m).fimMesClientes)} clientes · ${F.brl(pjm(m).fimMesTotal)} entram no extrato do mês seguinte.${pjm(m).fimMes.length > 40 ? ' Mostrando os 40 maiores.' : ''}` : '' } })));
     S.sec.append(tableCard(S, 'Valores dos maiores clientes PJ', [colCod, colNome(), { h: 'Valor', n: 1, f: (r) => F.brl(r.v), heat: (r) => r.v }, { h: '% da arrecadação', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Meses pagando', n: 1, f: (r) => F.n(r.meses) }], A.top.slice(0, 10), { max: 6 }));
     return S;
   }
@@ -260,6 +290,12 @@
       chartCard(S, 'Pagamentos de R$ 0,00 por mês', (el) => C.bars(el, { rows, series: [{ key: 'zeros', label: 'Lançamentos de R$ 0,00', color: PAL.violeta }], fmt: F.n, label: 'Pagamentos de R$ 0,00 por mês' }), { nota: `${F.n(A.zerosTotal)} lançamentos no período (${F.pct(A.zerosPct)} dos pagamentos).` })));
     S.sec.append(tableCard(S, 'Maiores descontos por cliente', [colCod, colNome(), { h: 'Descontos', n: 1, f: (r) => F.n(r.n) }, { h: 'Valor', n: 1, f: (r) => F.brl(r.v), heat: (r) => r.v }], A.descClientes, { vazio: 'Nenhum desconto no período.', max: 5 }));
     S.sec.append(tableCard(S, 'Exclusões do SPC por tempo de recuperação', [{ h: 'Faixa', f: (r) => r.k }, { h: 'Exclusões', n: 1, f: (r) => F.n(r.n) }, { h: 'Valor', n: 1, f: (r) => F.brl(r.v), heat: (r) => r.v }], sp.faixas, { max: 6 }));
+    const mesesZ = FM.mesesComPagamento(M), padZ = M.vigente ? M.vigente.m : mesesZ[mesesZ.length - 1];
+    S.sec.append(tableMes(S, 'Pagamentos de R$ 0,00: quem entrou e quem saiu', mesesZ, padZ, (m) => {
+      const d = FM.zerosDiff(M, m), sit = (x, s2) => ({ ...x, sit: s2 }), rows = d.novos.map((x) => sit(x, 'Novo (não tinha R$ 0,00 em ' + F.mesC(d.ant) + ')')).concat(d.saiu.map((x) => sit(x, 'Saiu (tinha em ' + F.mesC(d.ant) + ', não tem em ' + F.mesC(m) + ')')));
+      return { cols: [{ h: 'Situação', f: (r) => r.sit, cls: 'sit' }, colCod, colNome(), { h: 'Tipo', f: (r) => r.tipo }, { h: 'Lançamentos', n: 1, f: (r) => F.n(r.n) }, { h: 'Cancelado', f: (r) => (r.contingente ? 'contingente' : r.cancelado ? 'sim' : 'não') }, { h: 'Justificativa', f: (r) => r.just || '-' }], rows,
+        o: { max: 8, vazio: d.temAnterior ? `Nenhuma mudança em relação a ${F.mes(d.ant)}.` : `Não há pagamentos em ${F.mes(d.ant)} para comparar.`, nota: `${F.n(d.total)} clientes com R$ 0,00 em ${F.mes(m)} (${F.n(d.totalAnt)} em ${F.mes(d.ant)}): ${F.n(d.novos.length)} novos e ${F.n(d.saiu.length)} que saíram.${d.parcial ? ' Mês em andamento.' : ''}` } };
+    }));
     S.sec.append(tableCard(S, 'Clientes com mais lançamentos de R$ 0,00', [colCod, colNome(), { h: 'Tipo', f: (r) => r.tipo }, { h: 'Lançamentos', n: 1, f: (r) => F.n(r.nPer), heat: (r) => r.nPer }, { h: 'Só R$ 0,00 no período', f: (r) => (r.soZero ? 'sim' : 'não') }, { h: 'Cancelado', f: (r) => (r.contingente ? 'contingente' : r.cancelado ? 'sim' : 'não') }, { h: 'Justificativa', f: (r) => r.just || '-' }], A.zeros.slice(0, 20), { max: 5, nota: 'A justificativa vem da aba opcional JUSTIFICATIVAS (colunas codigo e justificativa).' }));
     return S;
   }
@@ -288,7 +324,7 @@
       chartCard(S, 'Instalações x cancelamentos e saldo', (el) => C.bars(el, { rows, series: [{ key: 'inst', label: 'Instalações', color: PAL.violeta }, { key: 'cancel', label: 'Cancelamentos', color: PAL.violetaClaro }], line: { key: 'saldo', label: 'Saldo', color: PAL.laranja, fmt: F.n, fmtTip: F.nS }, colorFn: (r, s, i) => (s.key === 'cancel' && r._pico ? PAL.laranja : s.color), fmt: F.n, labels: false, H: 260, label: 'Instalações, cancelamentos e saldo por mês' }), { legend: [['Instalações', PAL.violeta], ['Cancelamentos', PAL.violetaClaro], ['Saldo de placas', PAL.laranja]].concat(picos.size ? [['Mês com pico de cancelamentos', PAL.laranja]] : []) }),
       chartCard(S, 'Churn mensal', (el) => C.bars(el, { rows, series: [{ key: 'churnPf', label: 'PF', color: PAL.violeta }, { key: 'churnPj', label: 'PJ', color: PAL.violetaClaro }], line: { key: 'churn', label: 'Geral', color: PAL.laranja, fmt: (v) => F.pct(v), fmtTip: F.pct2 }, fmt: (v) => F.pct(v), fmtTip: F.pct2, labels: false, H: 260, label: 'Churn mensal PF, PJ e geral' }), { legend: [['PF', PAL.violeta], ['PJ', PAL.violetaClaro], ['Geral', PAL.laranja]] })));
     S.sec.append(grade3(
-      chartCard(S, 'Instalações por tipo', (el) => C.bars(el, { rows, stacked: true, series: [{ key: 'instPf', label: 'PF', color: PAL.violeta }, { key: 'instPj', label: 'PJ', color: PAL.violetaClaro }, { key: 'instBris', label: 'Brisanet', color: PAL.laranja }], fmt: F.n, label: 'Instalações por tipo de cliente' }), { legend: [['PF', PAL.violeta], ['PJ', PAL.violetaClaro], ['Brisanet', PAL.laranja]] }),
+      chartCard(S, 'Instalações por tipo', (el) => C.bars(el, { rows, stacked: true, series: [{ key: 'instPf', label: 'PF', color: PAL.violeta }, { key: 'instPj', label: 'PJ', color: PAL.violetaClaro }, { key: 'instBris', label: 'Brisanet', color: PAL.laranja }], fmt: F.n, label: 'Instalações por tipo de cliente' }), { legend: [['PF', PAL.violeta], ['PJ', PAL.violetaClaro], ['Brisanet', PAL.laranja]], nota: 'Cada linha da aba INSTALAÇÕES conta uma instalação, agrupada pela coluna Tipo (PF, PJ ou Brisanet) e pelo mês da data. Meses sem linhas do tipo Brisanet aparecem sem barra.' }),
       chartCard(S, 'Cancelamentos por tipo', (el) => C.bars(el, { rows, stacked: true, series: [{ key: 'cancelPf', label: 'PF', color: PAL.violeta }, { key: 'cancelPj', label: 'PJ', color: PAL.violetaClaro }, { key: 'cancelBris', label: 'Brisanet', color: PAL.laranja }], fmt: F.n, label: 'Cancelamentos por tipo de cliente' }), { legend: [['PF', PAL.violeta], ['PJ', PAL.violetaClaro], ['Brisanet', PAL.laranja]] }),
       chartCard(S, 'Mensalidade das placas canceladas', (el) => C.bars(el, { rows, series: [{ key: 'cancelMens', label: 'Mensalidade cancelada', color: PAL.laranja }], fmt: F.brlC, fmtTip: F.brl, label: 'Mensalidade das placas canceladas por mês' }), { nota: 'Soma da mensalidade das placas canceladas no mês (aba CANCELAMENTOS).' })));
     const mot = A.motivos.slice(0, 10), comp = A.cmp && A.cmp.tipo === 'periodo';
@@ -354,8 +390,8 @@
     const tot = c.nPagou + c.nReativou + c.nSem, pc = (n) => (tot ? F.pct(n / tot) : '-'), dv = c.recup + c.semRecup;
     S.sec.append(sub('Quem foi cancelado por contingência'));
     S.sec.append(kpiGrid(S, [
-      { l: 'Clientes cancelados', v: F.n(c.clientes), d: `${F.n(c.episodios)} cancelamentos · ${F.n(c.placas)} placas`, rows: [['Meses em atraso antes de cancelar', F.n1(c.mediaMesesAtraso) + ' (média)'], ['Ainda em carteira, a cancelar', c.estoqueFim == null ? '-' : F.n(c.estoqueFim)]] },
-      { l: 'Dívida estimada', v: F.brl(c.atraso), d: 'mensalidade × meses em atraso, até o cancelamento', rows: [['Recuperada depois', `${F.brl(c.recup)} (${F.pct(c.recup / (dv || 1))})`], ['Sem recuperação', `${F.brl(c.semRecup)} (${F.pct(c.semRecup / (dv || 1))})`]], alerta: true },
+      { l: 'Clientes cancelados', v: F.n(c.clientes), d: `clientes distintos · ${F.n(c.episodios)} cancelamentos · ${F.n(c.placas)} placas`, rows: [['Clientes', 'pessoas ou empresas diferentes'], ['Cancelamentos', 'um cliente pode cancelar mais de uma vez (intervalo maior que 30 dias)'], ['Placas', 'linhas de cancelamento (um cliente tem várias placas)']].concat( [['Meses em atraso antes de cancelar', F.n1(c.mediaMesesAtraso) + ' (média)'], ['Ainda em carteira, a cancelar', c.estoqueFim == null ? '-' : F.n(c.estoqueFim)]]) },
+      { l: 'Dívida estimada', v: F.brl(c.atraso), d: 'mensalidade × meses em atraso, até o cancelamento. "Recuperada" = o que o cliente pagou depois do cancelamento (aba ARRECADAÇÃO DETALHADA), limitado à dívida', rows: [['Recuperada depois', `${F.brl(c.recup)} (${F.pct(c.recup / (dv || 1))})`], ['Sem recuperação', `${F.brl(c.semRecup)} (${F.pct(c.semRecup / (dv || 1))})`]], alerta: true },
       { l: 'Recuperação da dívida', v: F.pct(c.recup / (dv || 1)), d: `${F.brl(c.recup)} de ${F.brl(dv)}`, t: c.recup / (dv || 1) >= 0.5 ? 'bom' : 'ruim', rows: [['Mensalidades que deixaram de entrar em ' + F.per(A.ms), F.brl(c.naoEntrouPeriodo)]] },
     ], 'Contingentes: quem foi cancelado'));
     S.sec.append(sub(`O que aconteceu depois do cancelamento (${F.n(tot)} cancelamentos)`));
@@ -369,7 +405,7 @@
       chartCard(S, 'Acumulado desde janeiro', (el) => C.line(el, { rows, zero: true, series: [{ key: 'acumulado', label: 'Acumulado', color: PAL.laranja }], fmt: F.brlC, fmtTip: F.brl, label: 'Acumulado das mensalidades que deixaram de entrar' })),
       chartCard(S, 'Dívida dos cancelamentos do mês: paga x sem recuperação', (el) => C.bars(el, { rows, stacked: true, series: [{ key: 'recup', label: 'Paga ou recuperada', color: PAL.violeta }, { key: 'semRecup', label: 'Sem recuperação', color: PAL.laranja }], fmt: F.brlC, fmtTip: F.brl, label: 'Dívida paga e sem recuperação por mês de cancelamento' }), { legend: [['Paga ou recuperada', PAL.violeta], ['Sem recuperação', PAL.laranja]] }),
       chartCard(S, 'Contingentes em carteira no fim do mês', (el) => C.bars(el, { rows, series: [{ key: 'estoque', label: 'Em carteira no fim do mês', color: PAL.laranja }], fmt: F.n, label: 'Contingentes em carteira no fim de cada mês' }), { nota: 'Quantidade informada na aba ASSINATURAS: quem já é contingente e ainda não foi cancelado.' }),
-      chartCard(S, 'Clientes em atraso x cancelamentos no mês', (el) => C.bars(el, { rows, series: [{ key: 'emAtraso', label: 'Clientes em atraso no mês', color: PAL.violeta }, { key: 'episodios', label: 'Cancelamentos no mês', color: PAL.laranja }], fmt: F.n, label: 'Clientes em atraso e cancelamentos por mês' }), { legend: [['Clientes em atraso no mês', PAL.violeta], ['Cancelamentos no mês', PAL.laranja]] }),
+      chartCard(S, 'Cancelamentos por contingência, por mês', (el) => C.bars(el, { rows, series: [{ key: 'episodios', label: 'Cancelamentos', color: PAL.laranja }, { key: 'clientes', label: 'Clientes distintos', color: PAL.violeta }], fmt: F.n, label: 'Cancelamentos por contingência e clientes distintos por mês' }), { legend: [['Cancelamentos', PAL.laranja], ['Clientes distintos', PAL.violeta]], nota: 'Cancelamentos efetivados no mês (um cliente pode cancelar mais de uma vez). Clientes em atraso ficam na tabela abaixo: o número recente é menor porque quem atrasa agora ainda não foi cancelado.' }),
     ));
     S.sec.append(tableCard(S, 'Cancelamentos por contingência, mês a mês', [
       { h: 'Mês', f: (r) => F.mes(r.m) }, { h: 'Cancelamentos', n: 1, f: (r) => F.n(r.episodios) }, { h: 'Clientes', n: 1, f: (r) => F.n(r.clientes) }, { h: 'Mensalidade', n: 1, f: (r) => F.brl(r.mens) }, { h: 'Dívida estimada', n: 1, f: (r) => F.brl(r.atraso) }, { h: 'Paga ou recuperada', n: 1, f: (r) => F.brl(r.recup) }, { h: 'Sem recuperação', n: 1, f: (r) => F.brl(r.semRecup) }, { h: 'Reativaram', n: 1, f: (r) => F.n(r.reativaram) }, { h: 'Mensalidade reativada', n: 1, f: (r) => F.brl(r.reativMens) },
@@ -382,7 +418,7 @@
       { nota: `Reativaram: voltaram ${F.brl(c.reativMens)} de mensalidade por mês. O valor pago é limitado à dívida de cada cancelamento; o que passa disso é pagamento normal de mensalidade.` }));
     S.sec.append(h('div', { class: 'grid2' },
       chartCard(S, 'Cidades com mais contingentes', (el) => C.hbar(el, { rows: c.cidades.map((x) => ({ label: x.k, value: x.n, extra: [['Cancelamentos', F.n(x.n)], ['Mensalidade', F.brl(x.v)]] })), fmt: F.n, label: 'Cidades com mais contingentes', color: PAL.laranja }), { H: 260 }),
-      tableCard(S, 'Planos dos contingentes', [{ h: 'Plano', f: (r) => r.k }, { h: 'Cancelamentos', n: 1, f: (r) => F.n(r.n) }, { h: 'Mensalidade', n: 1, f: (r) => F.brl(r.v) }, { h: 'Mensalidade média', n: 1, f: (r) => F.brl(r.v / r.n) }], c.planos.slice(0, 8)),
+      tableCard(S, 'Planos dos contingentes', [{ h: 'Plano', f: (r) => r.k }, { h: 'Cancelamentos', n: 1, f: (r) => F.n(r.n) }, { h: 'Placas', n: 1, f: (r) => F.n(r.placas) }, { h: 'Mensalidade (soma)', n: 1, f: (r) => F.brl(r.v) }, { h: 'Mensalidade por placa (mín a máx)', n: 1, f: (r) => (r.mn === r.mx ? F.brl(r.mn) : `${F.brl(r.mn)} a ${F.brl(r.mx)}`) }], c.planos.slice(0, 8), { nota: 'A mensalidade varia por placa dentro do mesmo plano (descontos, promoções), por isso mostramos a faixa em vez de uma média.' }),
     ));
     S.sec.append(tableCard(S, 'Maiores valores sem recuperação', [
       { h: 'Código', f: (r) => r.id, cls: 'cod' }, { h: 'Cliente', f: (r) => r.nome || r.tipo }, { h: 'Cancelado em', f: (r) => F.data(r.d) }, { h: 'Parou de pagar em', f: (r) => F.mes(r.stopReal) + (r.antesInicio ? ' (antes do site)' : '') }, { h: 'Meses em atraso', n: 1, f: (r) => F.n(r.mesesAtraso) }, { h: 'Depois do cancelamento', f: (r) => r.situacao },
@@ -390,6 +426,7 @@
     ], A.contLista));
     const prem = [
       'Cada cancelamento do cliente é um episódio: ele pode pagar, reativar, virar contingente e cancelar de novo. Cancelamentos do mesmo cliente com menos de 30 dias entre si contam como um só episódio.',
+      'Recuperado/pago = pagamentos que o cliente fez na ARRECADAÇÃO DETALHADA depois da data do cancelamento (e antes de um novo cancelamento), limitados à dívida estimada de cada cancelamento. Reativou = pagou em 2 ou mais meses diferentes; pagou a dívida = pagou em 1 mês só. É a mesma base de pagamentos do resto do site.',
       `Mensalidade = valor das linhas contingentes na aba CANCELAMENTOS. Dívida estimada = mensalidade × meses em atraso (do mês seguinte ao último pagamento até o mês do cancelamento). Pagou a dívida = pagou em um único mês depois do cancelamento; reativou = voltou a pagar em 2 ou mais meses.`,
       `${F.n(c.deRegistro)} cancelamentos têm a data em que o cliente parou de pagar tirada dos pagamentos. Para ${F.n(c.estimado)} não há pagamento anterior ao cancelamento na base, e o período foi estimado em ${M.nAtraso} mensalidades (mês do cancelamento e os ${M.nAtraso - 1} anteriores)${c.semPag ? `; ${F.n(c.semPag)} deles não têm nenhum pagamento em 2026` : ''}.`,
       c.mediaMesesDesdeUltimo != null ? `Entre o último pagamento e o cancelamento passam em média ${F.n1(c.mediaMesesDesdeUltimo)} meses.` : null,
@@ -403,66 +440,96 @@
 
   function secCobranca() {
     const c = M.cob;
-    const S = section('cobranca', 'Cobrança: quanto tempo o cliente leva para pagar', c ? `Clientes da lista de inadimplentes de ${F.data(c.inicio)} em diante, cruzados com a ARRECADAÇÃO DETALHADA (pagamentos até ${F.data(c.ate)}). Todas as médias são médias simples.` : 'Sem dados de cobrança.'); S.pending = [];
+    const S = section('cobranca', 'Cobrança: quanto tempo o cliente leva para pagar', c ? `Clientes da lista de inadimplentes de ${F.data(c.inicio)} em diante, cruzados com a ARRECADAÇÃO DETALHADA (pagamentos até ${F.data(c.ate)}). Todas as médias são médias simples. PF e PJ têm os mesmos indicadores.` : 'Sem dados de cobrança.'); S.pending = [];
     if (!c) { S.sec.append(note(S, 'Preencha as abas INADIMPLÊNCIA DETALHADA, DISCADOR VOZ e DISCADOR CHAT (com a coluna Data) e atualize os dados.')); return S; }
-    const dm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-    const ct = c.contatados, sm = c.semContato, pj = c.pj;
-    S.sec.append(kpiGrid(S, [
-      { l: 'Clientes PF na lista', v: F.n(c.pf.n), s: `${F.n(ct.n)} cobrados por voz/chat · ${F.n(sm.n)} sem cobrança` },
-      { l: 'PF cobrados: pagaram em até 3 dias', v: F.pct(ct.c3.pct), s: `${F.n(ct.c3.pagos)} de ${F.n(ct.c3.n)} com 3 dias ou mais de acompanhamento` },
-      { l: 'PF cobrados: pagaram em até 7 dias', v: F.pct(ct.c7.pct), s: `${F.n(ct.c7.pagos)} de ${F.n(ct.c7.n)} com 7 dias ou mais de acompanhamento` },
-      { l: 'PF cobrados: tempo médio até pagar', v: ct.mediaDias == null ? '-' : F.n1(ct.mediaDias) + ' dias', s: `média entre os ${F.n(ct.pagos)} que já pagaram, desde a 1ª cobrança` },
-      { l: 'Valor médio em aberto (PF)', v: F.brl(c.pf.valor), s: 'por cliente, no dia em que entrou na lista' },
-      { l: 'PJ na lista (sem discador)', v: F.n(pj.n), s: `${F.pct(pj.pct)} já pagaram · média ${pj.mediaDias == null ? '-' : F.n1(pj.mediaDias)} dias` },
-      { l: 'PF sem cobrança (dívidas antigas)', v: F.pct(sm.pct), s: `${F.n(sm.pagos)} de ${F.n(sm.comCod)} pagaram; entraram na lista antes do discador` },
-    ], 'Cobrança'));
+    S.sec.append(sub('Pessoa física (PF)'));
+    cobBloco(S, c, c.PF, 'PF');
+    if (c.PJ) { S.sec.append(sub('Pessoa jurídica (PJ)')); cobBloco(S, c, c.PJ, 'PJ'); cobPJBase(S, c); }
+    cobRecup(S, c);
+    S.sec.append(text(S, [
+      'Como ler: o cliente entra na lista de inadimplentes, é cobrado por voz e/ou chat e, quando aparece um pagamento dele na ARRECADAÇÃO DETALHADA, conta o tempo desde a primeira cobrança. Quem não aparece pagando ainda não pagou até a data de corte.',
+      'A data do pagamento é a do crédito no extrato. Quem paga num dia pode ser creditado no seguinte, então o prazo de 0 a 3 dias pode incluir pagamentos feitos antes da cobrança.',
+      'Quem recebeu voz e chat é, em geral, quem não pagou depois da primeira ligação: a comparação entre canais descreve os grupos, não mede o efeito de cada canal.',
+      `PJ é cobrado manualmente e entra no discador em ${F.data(cfg.discadorPJdesde || '2026-12-01')}. A foto de antes do discador está guardada em data/baseline-pj.js para comparar depois. Os PF sem cobrança entraram na lista em 13/11 (dívidas antigas), antes de o discador começar.`,
+      'Grupos com poucos clientes (menos de 20 acompanhados no prazo) aparecem como "amostra pequena": 3 de 3 é 100%, mas não diz nada ainda.',
+      `${F.n(c.semCod)} de ${F.n(c.total)} clientes não têm código identificável e ficam fora das taxas. O nome do cliente nunca é publicado nesta página: a aba de cobrança é anônima.`,
+    ], 'Leitura e cuidados', { recolhido: true }));
+    return S;
+  }
+  const dm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const pequeno = (g, k) => g[k].n < 20; // coorte com menos de 20 clientes: percentual não é confiável
+  const pctN = (g, k) => (!g[k].n ? '-' : pequeno(g, k) ? `amostra pequena (${F.n(g[k].pagos)}/${F.n(g[k].n)})` : `${F.pct(g[k].pct)} (${F.n(g[k].pagos)}/${F.n(g[k].n)})`);
+  function cobBloco(S, c, B, tp) {
+    const ct = B.contatados, sm = B.semContato, g0 = B.pf, tpl = tp === 'PF' ? 'PF' : 'PJ', manual = tp === 'PJ' && !ct.n;
+    const kp = [
+      { l: `Clientes ${tpl} na lista`, v: F.n(g0.n), s: manual ? `${F.n(g0.comCod)} com código · cobrança manual (sem discador)` : `${F.n(ct.n)} cobrados por voz/chat · ${F.n(sm.n)} sem cobrança` },
+      { l: `${tpl}: já pagaram`, v: F.pct(g0.pct), s: `${F.n(g0.pagos)} de ${F.n(g0.comCod)} com código${g0.mediaDias == null ? '' : ' · média ' + F.n1(g0.mediaDias) + ' dias'}` },
+    ];
+    const ref = manual ? g0 : ct;
+    kp.push({ l: `${tpl}: pagaram em até 3 dias`, v: ref.c3.n < 20 && ref.c3.n ? 'amostra pequena' : F.pct(ref.c3.pct), s: `${F.n(ref.c3.pagos)} de ${F.n(ref.c3.n)} com 3 dias ou mais de acompanhamento` });
+    kp.push({ l: `${tpl}: pagaram em até 7 dias`, v: ref.c7.n < 20 && ref.c7.n ? 'amostra pequena' : F.pct(ref.c7.pct), s: `${F.n(ref.c7.pagos)} de ${F.n(ref.c7.n)} com 7 dias ou mais de acompanhamento` });
+    kp.push({ l: `${tpl}: tempo médio até pagar`, v: ref.mediaDias == null ? '-' : F.n1(ref.mediaDias) + ' dias', s: `média entre os ${F.n(ref.pagos)} que já pagaram, desde ${manual ? 'a entrada na lista' : 'a 1ª cobrança'}` });
+    kp.push({ l: `Valor médio em aberto (${tpl})`, v: F.brl(g0.valor), s: 'por cliente, no dia em que entrou na lista' });
+    if (tp === 'PF') kp.push({ l: 'PF sem cobrança (dívidas antigas)', v: F.pct(sm.pct), s: `${F.n(sm.pagos)} de ${F.n(sm.comCod)} pagaram; entraram na lista antes do discador` });
+    S.sec.append(kpiGrid(S, kp, `Cobrança ${tpl}`));
 
-    const sd = c.semDet;
-    if (sd && sd.n) {
+    const sd = B.semDet;
+    if (tp === 'PF' && sd && sd.n) {
       S.sec.append(sub(`PF sem cobrança: ${F.n(sd.n)} clientes`));
       const dentro = sd.temMarcas;
       S.sec.append(grade(
         chartCard(S, dentro ? 'Situação dos PF que não foram cobrados' : 'Dias de atraso dos PF que não foram cobrados', (el) => (dentro
-          ? C.donut(el, { rows: [{ label: 'No SPC e já cancelados', value: sd.ambos, color: PAL.grafite }, { label: 'Só no SPC', value: sd.soSpc, color: PAL.violeta }, { label: 'Só cancelados', value: sd.soCanc, color: PAL.violetaClaro }, { label: 'Sem SPC e sem cancelamento', value: sd.nenhum, color: PAL.laranja }], fmt: F.n, valores: true, centro: { t: F.n(sd.n), s: 'clientes' }, label: 'Situação dos clientes PF sem cobrança' })
-          : C.hbar(el, { rows: [{ label: '181 a 270 dias', value: sd.f1 }, { label: '271 dias ou mais', value: sd.f2 }], fmt: F.n, share: true, label: 'Dias de atraso' })), { H: 220 }),
-        chartCard(S, 'Dias de atraso quando entraram na lista', (el) => C.hbar(el, { rows: [{ label: 'Até 180 dias', value: sd.f0, color: PAL.violetaClaro }, { label: '181 a 270 dias', value: sd.f1, color: PAL.laranja }, { label: '271 dias ou mais', value: sd.f2, color: PAL.laranja }], fmt: F.n, share: true, label: 'Dias de atraso dos PF sem cobrança' }), { H: 150, nota: `Em aberto: ${F.brl(sd.valor)} (média de ${F.brl(sd.valor / sd.n)} por cliente).` })));
+          ? C.donut(el, { rows: [{ label: 'Cancelados com SPC', value: sd.gCancSpc, color: PAL.grafite }, { label: 'Cancelados sem SPC', value: sd.gCancSemSpc, color: PAL.violetaClaro }, { label: 'Não cancelados', value: sd.gNaoCanc, color: PAL.laranja }], fmt: F.n, valores: true, centro: { t: F.n(sd.n), s: 'clientes' }, label: 'Situação dos clientes PF sem cobrança' })
+          : C.hbar(el, { rows: [{ label: '181 a 270 dias', value: sd.f1 }, { label: '271 dias ou mais', value: sd.f2 }], fmt: F.n, share: true, unidade: 'clientes', label: 'Dias de atraso' })), { H: 220, nota: dentro ? 'Todo cliente no SPC está cancelado (mesmo antes do período da base). Os "não cancelados" são os que pedem uma decisão.' : '' }),
+        chartCard(S, 'Dias de atraso quando entraram na lista', (el) => C.hbar(el, { rows: [{ label: 'Até 180 dias', value: sd.f0, color: PAL.violetaClaro }, { label: '181 a 270 dias', value: sd.f1, color: PAL.laranja }, { label: '271 dias ou mais', value: sd.f2, color: PAL.laranja }], fmt: F.n, share: true, unidade: 'clientes', label: 'Dias de atraso dos PF sem cobrança' }), { H: 150, nota: `O número ao lado de cada barra é a quantidade de clientes. Em aberto: ${F.brl(sd.valor)} (média de ${F.brl(sd.valor / sd.n)} por cliente).` })));
       S.sec.append(text(S, [
         `Todos entraram na lista só em ${sd.entradas.map(F.data).join(' e ')} e têm de ${F.n(sd.atrasoMin)} a ${F.n(sd.atrasoMax)} dias de atraso: ${sd.acima180 === sd.n ? 'todos acima de 180 dias' : `${F.n(sd.acima180)} acima de 180 dias`}.`,
-        dentro ? `${F.n(sd.spc)} já estão no SPC e ${F.n(sd.canc)} já constam em Cancelamentos (${F.n(sd.cont)} como contingente; ${F.n(sd.ambos)} nos dois). ${F.n(sd.nenhum)} não têm SPC nem cancelamento: são os que pedem uma decisão.` : 'Atualize a planilha para ver quantos já estão no SPC ou cancelados.',
+        dentro ? `${F.n(sd.gCancSpc)} estão cancelados com SPC, ${F.n(sd.gCancSemSpc)} cancelados sem SPC e ${F.n(sd.gNaoCanc)} não estão cancelados (${F.n(sd.cont)} constam como contingente na aba Cancelamentos).` : 'Atualize a planilha para ver quantos já estão no SPC ou cancelados.',
         'O discador começou em 16/11 e só recebe a lista de cobrança do dia. A lista de 13/11 trouxe apenas dívidas acima de 180 dias, e esses clientes não voltaram nas listas seguintes.',
         `${F.n(sd.comCod)} deles têm código identificável (pagaram algo em 2026) e ${F.n(sd.pagos)} pagaram depois de 13/11; os demais não têm pagamento na base.`,
       ], 'Quem são e por que não foram cobrados'));
     }
     const cores = { voz: PAL.violeta, chat: PAL.violetaClaro, vozchat: PAL.laranja, sem: '#9AA0B4' };
-    const gr = c.grupos.filter((g) => c.dist.some((d) => (d[g.k + 'T'] || 0) >= 10));
-    const omitidos = c.grupos.filter((g) => !gr.includes(g));
-    S.sec.append(h('div', { class: 'grid2' },
-      chartCard(S, 'Quando o cliente paga (clientes com 7 dias ou mais de acompanhamento)', (el) => C.bars(el, { rows: c.dist, series: gr.map((g) => ({ key: g.k, label: g.label, color: cores[g.k] })), fmt: F.pct, fmtTip: F.pct, xfmt: (x) => x, label: 'Percentual de clientes por prazo até pagar' }),
-        { legend: gr.map((g) => [g.label, cores[g.k]]), nota: omitidos.length ? `Grupos com menos de 10 clientes nesse recorte ficam fora do gráfico: ${omitidos.map((g) => g.label).join(', ')}.` : 'Prazo contado desde a primeira cobrança (ou desde a entrada na lista, para quem não foi cobrado).' }),
-      chartCard(S, 'Clientes PF por dia de entrada na lista: pagaram x ainda não', (el) => C.bars(el, { rows: c.porDia.map((r) => ({ ...r, x: r.d })), stacked: true, series: [{ key: 'pagos', label: 'Já pagaram', color: PAL.violeta }, { key: 'naoPagos', label: 'Ainda não pagaram', color: PAL.laranja }], fmt: F.n, fmtTip: F.n, xfmt: dm, label: 'Clientes por dia de entrada' }),
-        { legend: [['Já pagaram', PAL.violeta], ['Ainda não pagaram', PAL.laranja]], nota: 'Só clientes com código identificado. Quem entrou nos últimos dias ainda tem pouco tempo para pagar.' }),
-    ));
+    const gr = B.grupos.filter((g) => B.dist.some((d) => (d[g.k + 'T'] || 0) >= 20));
+    const omitidos = B.grupos.filter((g) => !gr.includes(g));
+    const graf = [];
+    if (gr.length) graf.push(chartCard(S, `Quando o cliente paga: ${tpl} (7 dias ou mais de acompanhamento)`, (el) => C.bars(el, { rows: B.dist, series: gr.map((g) => ({ key: g.k, label: g.label, color: cores[g.k] })), fmt: F.pct, fmtTip: F.pct, xfmt: (x) => x, label: `Percentual de clientes ${tpl} por prazo até pagar` }),
+      { legend: gr.map((g) => [g.label, cores[g.k]]), nota: omitidos.length ? `Grupos com menos de 20 clientes nesse recorte ficam fora do gráfico (amostra pequena): ${omitidos.map((g) => g.label).join(', ')}.` : 'Prazo contado desde a primeira cobrança (ou desde a entrada na lista, para quem não foi cobrado).' }));
+    if (B.porDia.length) graf.push(chartCard(S, `Clientes ${tpl} por dia de entrada na lista: pagaram x ainda não`, (el) => C.bars(el, { rows: B.porDia.map((r) => ({ ...r, x: r.d })), stacked: true, series: [{ key: 'pagos', label: 'Já pagaram', color: PAL.violeta }, { key: 'naoPagos', label: 'Ainda não pagaram', color: PAL.laranja }], fmt: F.n, fmtTip: F.n, xfmt: dm, label: `Clientes ${tpl} por dia de entrada` }),
+      { legend: [['Já pagaram', PAL.violeta], ['Ainda não pagaram', PAL.laranja]], nota: 'Só clientes com código identificado. Quem entrou nos últimos dias ainda tem pouco tempo para pagar.' }));
+    if (graf.length) S.sec.append(h('div', { class: 'grid2' }, ...graf));
 
-    const pct = (g, k) => (g[k].n ? `${F.pct(g[k].pct)} (${F.n(g[k].pagos)}/${F.n(g[k].n)})` : '-');
-    const linhaSeg = (label, g) => ({ label, g });
-    const linhas = c.canais.map((x) => linhaSeg(x.label, x)).concat([linhaSeg('PF sem cobrança', sm), linhaSeg('PJ (sem discador)', pj)]);
-    S.sec.append(tableCard(S, 'Por canal de cobrança', [
+    const linhas = B.canais.map((x) => ({ label: x.label, g: x })).concat(tp === 'PF' ? [{ label: 'PF sem cobrança', g: sm }] : [{ label: manual ? 'PJ (cobrança manual)' : 'PJ sem cobrança', g: manual ? g0 : sm }]).filter((r) => r.g.n);
+    S.sec.append(tableCard(S, `Por canal de cobrança (${tpl})`, [
       { h: 'Grupo', f: (r) => r.label }, { h: 'Clientes', n: 1, f: (r) => F.n(r.g.n) }, { h: 'Com código', n: 1, f: (r) => F.n(r.g.comCod) }, { h: 'Já pagaram', n: 1, f: (r) => `${F.n(r.g.pagos)} (${F.pct(r.g.pct)})` },
-      { h: 'Média de dias até pagar', n: 1, f: (r) => (r.g.mediaDias == null ? '-' : F.n1(r.g.mediaDias)) }, { h: 'Pagaram em até 3 dias', n: 1, f: (r) => pct(r.g, 'c3') }, { h: 'Pagaram em até 7 dias', n: 1, f: (r) => pct(r.g, 'c7') },
-    ], linhas, { nota: 'Prazo desde a primeira cobrança (voz/chat) ou desde a entrada na lista (sem cobrança e PJ). As colunas "em até N dias" só contam clientes com N dias ou mais de acompanhamento. "Só voz" é formado, em boa parte, por quem entrou nos últimos dias: compare grupos com cuidado.', max: 10 }));
-    S.sec.append(h('div', { class: 'grid2' },
-      tableCard(S, 'Canal da última cobrança antes do pagamento (PF)', [{ h: 'Canal', f: (r) => r.label }, { h: 'Pagamentos', n: 1, f: (r) => F.n(r.n) }, { h: '% dos pagamentos', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Média de dias desde a 1ª cobrança', n: 1, f: (r) => (r.media == null ? '-' : F.n1(r.media)) }], c.ultCobranca, { nota: 'Atribui o pagamento ao canal da cobrança mais recente feita até o dia do pagamento (cobrança no mesmo dia conta).', max: 10 }),
-      tableCard(S, 'Por tempo de atraso na entrada (PF)', [{ h: 'Atraso quando entrou na lista', f: (r) => r.x }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Cobrados', n: 1, f: (r) => F.n(r.contatados) }, { h: 'Já pagaram', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Média de dias até pagar', n: 1, f: (r) => (r.mediaDias == null ? '-' : F.n1(r.mediaDias)) }], c.porAtraso, { nota: 'Agrupado pelos dias de atraso, não pelo nome da faixa da lista.', max: 10 }),
-    ));
-    S.sec.append(tableCard(S, 'Por dia de entrada na lista (PF)', [{ h: 'Entrou em', f: (r) => F.data(r.d) }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Com código', n: 1, f: (r) => F.n(r.comCod) }, { h: 'Já pagaram', n: 1, f: (r) => F.n(r.pagos) }, { h: '% pagou', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Pagou em até 3 dias', n: 1, f: (r) => (r.pct3 == null ? 'acompanhando' : F.pct(r.pct3)) }, { h: 'Média de dias até pagar', n: 1, f: (r) => (r.media == null ? '-' : F.n1(r.media)) }], c.porDia, { max: 8 }));
-    S.sec.append(text(S, [
-      'Como ler: o cliente entra na lista de inadimplentes, é cobrado por voz e/ou chat e, quando aparece um pagamento dele na ARRECADAÇÃO DETALHADA, conta o tempo desde a primeira cobrança. Quem não aparece pagando ainda não pagou até a data de corte.',
-      'A data do pagamento é a do crédito no extrato. Quem paga num dia pode ser creditado no seguinte, então o prazo de 0 a 3 dias pode incluir pagamentos feitos antes da cobrança.',
-      'Quem recebeu voz e chat é, em geral, quem não pagou depois da primeira ligação: a comparação entre canais descreve os grupos, não mede o efeito de cada canal.',
-      'PJ não passa pelo discador. Os PF sem cobrança entraram na lista em 13/11 (dívidas antigas), antes de o discador começar.',
-      `${F.n(c.semCod)} de ${F.n(c.total)} clientes não têm código identificável e ficam fora das taxas. O nome do cliente nunca é publicado nesta página: a aba de cobrança é anônima.`,
-    ], 'Leitura e cuidados', { recolhido: true }));
-    return S;
+      { h: 'Média de dias até pagar', n: 1, f: (r) => (r.g.mediaDias == null ? '-' : F.n1(r.g.mediaDias)) }, { h: 'Pagaram em até 3 dias', n: 1, f: (r) => pctN(r.g, 'c3') }, { h: 'Pagaram em até 7 dias', n: 1, f: (r) => pctN(r.g, 'c7') },
+    ], linhas, { nota: 'Prazo desde a primeira cobrança (voz/chat) ou desde a entrada na lista (sem cobrança e PJ manual). As colunas "em até N dias" só contam clientes com N dias ou mais de acompanhamento; com menos de 20 clientes aparece "amostra pequena" (ex.: 3 de 3 pagaram, mas é cedo para dizer 100%). "Só voz" é formado, em boa parte, por quem entrou nos últimos dias: compare grupos com cuidado.', max: 10 }));
+    const duas = [];
+    if (B.ultCobranca.length && ct.n) duas.push(tableCard(S, `Canal da última cobrança antes do pagamento (${tpl})`, [{ h: 'Canal', f: (r) => r.label }, { h: 'Pagamentos', n: 1, f: (r) => F.n(r.n) }, { h: '% dos pagamentos', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Média de dias desde a 1ª cobrança', n: 1, f: (r) => (r.media == null ? '-' : F.n1(r.media)) }], B.ultCobranca, { nota: 'Atribui o pagamento ao canal da cobrança mais recente feita até o dia do pagamento (cobrança no mesmo dia conta).', max: 10 }));
+    if (B.porAtraso.length) duas.push(tableCard(S, `Por tempo de atraso na entrada (${tpl})`, [{ h: 'Atraso quando entrou na lista', f: (r) => r.x }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }].concat(ct.n ? [{ h: 'Cobrados', n: 1, f: (r) => F.n(r.contatados) }] : []).concat([{ h: 'Já pagaram', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Média de dias até pagar', n: 1, f: (r) => (r.mediaDias == null ? '-' : F.n1(r.mediaDias)) }]), B.porAtraso, { nota: 'Agrupado pelos dias de atraso, não pelo nome da faixa da lista.', max: 10 }));
+    if (duas.length) S.sec.append(h('div', { class: 'grid2' }, ...duas));
+    if (B.porDia.length) S.sec.append(tableCard(S, `Por dia de entrada na lista (${tpl})`, [{ h: 'Entrou em', f: (r) => F.data(r.d) }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Com código', n: 1, f: (r) => F.n(r.comCod) }, { h: 'Já pagaram', n: 1, f: (r) => F.n(r.pagos) }, { h: '% pagou', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Pagou em até 3 dias', n: 1, f: (r) => (r.pct3 == null ? 'acompanhando' : F.pct(r.pct3)) }, { h: 'Média de dias até pagar', n: 1, f: (r) => (r.media == null ? '-' : F.n1(r.media)) }], B.porDia, { max: 8 }));
+  }
+  /* PJ: foto de antes do discador (arquivo fixo) x depois (listas a partir da data do discador) */
+  function cobPJBase(S, c) {
+    const b0 = window.BASELINE_PJ, d = c.PJ && c.PJ.depoisDiscador; if (!b0) return;
+    const pc = (g) => (g && g.n >= 20 ? F.pct(g.pct) : g && g.n ? `amostra pequena (${F.n(g.pagos)}/${F.n(g.n)})` : '-'), ds = cfg.discadorPJdesde || '2026-12-01';
+    const rows = [
+      { m: 'Clientes PJ na lista', a: F.n(b0.n), d: d ? F.n(d.n) : '-' }, { m: 'Com código identificado', a: F.n(b0.comCodigo), d: d ? F.n(d.comCod) : '-' },
+      { m: 'Já pagaram (% dos com código)', a: `${F.n(b0.pagaram)} (${F.pct(b0.pct)})`, d: d ? `${F.n(d.pagos)} (${F.pct(d.pct)})` : '-' },
+      { m: 'Média de dias até pagar', a: F.n1(b0.mediaDias), d: d && d.mediaDias != null ? F.n1(d.mediaDias) : '-' },
+      { m: 'Pagaram em até 3 dias', a: pc(b0.c3), d: d ? pc(d.c3) : '-' }, { m: 'Pagaram em até 7 dias', a: pc(b0.c7), d: d ? pc(d.c7) : '-' },
+    ];
+    S.sec.append(tableCard(S, 'PJ: antes x depois do discador', [{ h: 'Indicador', f: (r) => r.m }, { h: `Antes (cobrança manual, foto de ${F.data(b0.tirada)})`, n: 1, f: (r) => r.a }, { h: `Depois (listas desde ${F.data(ds)})`, n: 1, f: (r) => r.d }], rows, { max: 8, nota: d ? 'A coluna "antes" é um arquivo fixo (data/baseline-pj.js) e não muda. Compare com cuidado: quem entrou há poucos dias ainda não teve tempo de pagar.' : `Aguardando as listas de PJ a partir de ${F.data(ds)}. A coluna "antes" é um arquivo fixo (data/baseline-pj.js) e não muda.` }));
+  }
+  /* recuperação calculada pelos pagamentos (a partir de dezembro), em paralelo à recuperação lançada na planilha */
+  function cobRecup(S, c) {
+    const ds = cfg.recuperacaoPorPagamentosDesde || '2026-12-01';
+    const man = (m) => { const r = A.serie.find((x) => x.m === m); return r && r.inadIni ? F.pct(r.recup / r.inadIni) : '-'; };
+    const rows = [];
+    c.recup.forEach((r) => ['PF', 'PJ'].forEach((tp) => { if (r[tp].n) rows.push({ m: r.m, tp, ...r[tp], man: man(r.m) }); }));
+    S.sec.append(tableCard(S, 'Recuperação pelos pagamentos (em paralelo à da planilha)', [{ h: 'Mês de entrada na lista', f: (r) => F.mes(r.m) }, { h: 'Tipo', f: (r) => r.tp }, { h: 'Clientes com código', n: 1, f: (r) => F.n(r.n) }, { h: 'Dias de lista', n: 1, f: (r) => F.n(r.dias) }, { h: 'Valor na lista', n: 1, f: (r) => F.brl(r.valor) }, { h: 'Pago desde a entrada', n: 1, f: (r) => F.brl(r.pago) }, { h: 'Recuperado pelos pagamentos', n: 1, f: (r) => F.pct(r.pct) }, { h: 'Recuperação da planilha (mês)', n: 1, f: (r) => r.man }], rows,
+      { max: 8, vazio: `A partir de ${F.data(ds)} a recuperação também é calculada pelos pagamentos das listas diárias.`, nota: `Soma do que cada cliente da lista pagou depois de entrar (limitado à dívida da lista), dividido pelo valor listado. Só vale quando todas as listas do mês (todas as faixas, ao menos o primeiro e o último dia útil) são enviadas; a coluna da planilha é a recuperação lançada manualmente e as duas ficam lado a lado.` }));
   }
 
   function secCruzamentos() {
@@ -540,7 +607,7 @@
     visao: ['kpis', 'Pontos de atenção', 'Faturamento, arrecadação e inadimplência', 'Quem paga: PF, PJ e Grupo Brisanet', /^O que mudou na arrecadação/],
     pj: ['kpis', 'Ponte da arrecadação PJ', 'Maiores clientes PJ'],
     risco: ['kpis', 'Inadimplência em aberto (% do faturamento)', 'Recuperação da inadimplência (%)', 'SPC: incluído x excluído', 'Motivos dos descontos'],
-    cobranca: ['kpis', /^Quando o cliente paga/, 'Por canal de cobrança'],
+    cobranca: ['kpis', /^Quando o cliente paga/, /^Por canal de cobrança/],
     contingentes: ['kpis', 'Mensalidades que deixaram de entrar por mês (clientes em atraso)', 'Dívida dos cancelamentos do mês: paga x sem recuperação'],
     crescimento: ['kpis', /^Alerta: cancelamentos/, 'Instalações x cancelamentos e saldo', 'Churn mensal', 'Motivos de cancelamento'],
   };

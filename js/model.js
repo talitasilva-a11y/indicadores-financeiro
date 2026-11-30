@@ -138,7 +138,8 @@
 
   /* ---------------- cobrança: quanto tempo o cliente leva para pagar depois de entrar na lista e de ser cobrado ----------------
      Tudo em MÉDIA simples (nunca mediana). A aba COBRANCA é anônima: uma linha por cliente, sem nome, documento nem telefone. */
-  function analisaCobranca(raw, Q) {
+  function analisaCobranca(raw, Q, cfgC) {
+    cfgC = cfgC || {};
     const L = (raw || []).map(normRow).map((r) => ({
       tipo: up(r.tipo), entrada: ymd(r.entrada), atraso: num(r.atrasoentrada), valor: num(r.valor) || 0, canal: String(r.canal == null ? '' : r.canal).trim(),
       contato: ymd(r.contato), ok: num(r.codigook) === 1, pagou: ymd(r.pagou), valorPago: num(r.valorpago), dEnt: num(r.diasentrada), dCon: num(r.diascontato),
@@ -158,12 +159,13 @@
         mediaDias: avg(pagos.map((r) => r[dk])), mesmoDia: pagos.filter((r) => r[dk] === 0).length, c3: coorte(3), c7: coorte(7), c15: coorte(15), _rows: rows, _dk: dk, _base: base };
     };
     const pf = L.filter((r) => r.tipo === 'PF'), pj = L.filter((r) => r.tipo === 'PJ');
+    const bloco = (pf, tp) => {
     const cont = pf.filter((r) => r.canal), sem = pf.filter((r) => !r.canal);
     const CAN = [['voz', 'Só voz'], ['chat', 'Só chat'], ['voz+chat', 'Voz e chat']];
-    const canais = CAN.map(([k, label]) => ({ k, label, ...seg(cont.filter((r) => r.canal === k), 'contato') })).filter((c) => c.n > 0);
+    const canais = CAN.map(([k, label]) => ({ k, label, ...seg(cont.filter((r) => r.canal === k), 'contato') })).filter((c) => c.n > 0).map((c) => ({ ...c, pequeno: c.c7.n < 20 && c.c3.n < 20 }));
     // distribuição do prazo de pagamento: só clientes com pelo menos 7 dias de acompanhamento (senão os recentes distorcem)
     const BK = [['No mesmo dia', 0, 0], ['1 dia', 1, 1], ['2 a 3 dias', 2, 3], ['4 a 7 dias', 4, 7]];
-    const grupos = [{ k: 'voz', label: 'Só voz', g: canais.find((c) => c.k === 'voz') }, { k: 'chat', label: 'Só chat', g: canais.find((c) => c.k === 'chat') }, { k: 'vozchat', label: 'Voz e chat', g: canais.find((c) => c.k === 'voz+chat') }, { k: 'sem', label: 'Sem cobrança (PF)', g: seg(sem, 'entrada') }].filter((x) => x.g && x.g.n > 0);
+    const grupos = [{ k: 'voz', label: 'Só voz', g: canais.find((c) => c.k === 'voz') }, { k: 'chat', label: 'Só chat', g: canais.find((c) => c.k === 'chat') }, { k: 'vozchat', label: 'Voz e chat', g: canais.find((c) => c.k === 'voz+chat') }, { k: 'sem', label: tp === 'PF' ? 'Sem cobrança (PF)' : 'Cobrança manual (PJ)', g: seg(sem, 'entrada') }].filter((x) => x.g && x.g.n > 0);
     const el7 = (g) => g._rows.filter((r) => r.ok && r[g._base] && dd(r[g._base], ate) >= 7);
     const dist = BK.concat([['Não pagou em até 7 dias', -1, -1]]).map(([x, a, b]) => {
       const o = { x };
@@ -189,10 +191,27 @@
       const at = sem.map((r) => r.atraso).filter((x) => x != null), q = (f) => sem.filter(f).length;
       semDet = { n: sem.length, temMarcas: sem.some((r) => r.temMarcas), atrasoMin: at.length ? Math.min(...at) : null, atrasoMax: at.length ? Math.max(...at) : null, acima180: q((r) => r.atraso > 180), valor: sum(sem, (r) => r.valor), entradas: [...new Set(sem.map((r) => r.entrada))].sort(),
         comCod: q((r) => r.ok), pagos: q((r) => r.ok && r.pagou), spc: q((r) => r.spc), canc: q((r) => r.canc), cont: q((r) => r.cont), ambos: q((r) => r.spc && r.canc), soSpc: q((r) => r.spc && !r.canc), soCanc: q((r) => r.canc && !r.spc), nenhum: q((r) => !r.spc && !r.canc),
+        // todo cliente no SPC está cancelado (mesmo antes do período da base): cancelado efetivo = cancelado OU no SPC
+        gCancSpc: q((r) => r.spc), gCancSemSpc: q((r) => r.canc && !r.spc), gNaoCanc: q((r) => !r.spc && !r.canc),
         f1: q((r) => r.atraso >= 181 && r.atraso <= 270), f2: q((r) => r.atraso > 270), f0: q((r) => r.atraso != null && r.atraso <= 180) };
     }
-    const out = { ate, inicio: L.map((r) => r.entrada).sort()[0], total: L.length, semCod: L.filter((r) => !r.ok).length, pf: seg(pf, 'entrada'), pj: seg(pj, 'entrada'),
-      contatados: seg(cont, 'contato'), semContato: seg(sem, 'entrada'), semDet, canais, grupos: grupos.map((x) => ({ k: x.k, label: x.label })), dist, porAtraso, ultCobranca, porDia };
+      return { pf: seg(pf, 'entrada'), contatados: seg(cont, 'contato'), semContato: seg(sem, 'entrada'), semDet, canais, grupos: grupos.map((x) => ({ k: x.k, label: x.label })), dist, porAtraso, ultCobranca, porDia, tipo: tp };
+    };
+    const bPF = bloco(pf, 'PF'), bPJ = pj.length ? bloco(pj, 'PJ') : null;
+    // PJ: antes x depois do discador (a base fixa de antes fica em data/baseline-pj.js)
+    const desdePJ = cfgC.discadorPJdesde || null;
+    if (bPJ) bPJ.depoisDiscador = desdePJ ? seg(pj.filter((r) => r.entrada >= desdePJ), 'entrada') : null;
+    if (bPJ && bPJ.depoisDiscador && !bPJ.depoisDiscador.n) bPJ.depoisDiscador = null;
+    // recuperação pelos pagamentos (em paralelo à da planilha), por mês de entrada na lista, a partir de uma data
+    const desdeRec = cfgC.recuperacaoPorPagamentosDesde || null;
+    const recup = desdeRec ? [...new Set(L.filter((r) => r.entrada >= desdeRec).map((r) => ym(r.entrada)))].sort().map((m) => {
+      const out = { m }; for (const tp of ['PF', 'PJ']) {
+        const rr = L.filter((r) => r.tipo === tp && ym(r.entrada) === m && r.ok), pagos = rr.filter((r) => r.pagou && r.valorPago != null);
+        const dias = [...new Set(L.filter((r) => r.tipo === tp && ym(r.entrada) === m).map((r) => r.entrada))];
+        out[tp] = { n: rr.length, pagos: pagos.length, valor: sum(rr, (r) => r.valor), pago: sum(pagos, (r) => Math.min(r.valorPago, r.valor || r.valorPago)), dias: dias.length };
+        out[tp].pct = div(out[tp].pago, out[tp].valor);
+      } return out; }) : [];
+    const out = { ...bPF, ate, inicio: L.map((r) => r.entrada).sort()[0], total: L.length, semCod: L.filter((r) => !r.ok).length, pj: seg(pj, 'entrada'), PF: bPF, PJ: bPJ, recup };
     if (Q) {
       if (out.semCod) Q.push({ nivel: 'info', texto: `Cobrança: ${out.semCod} de ${out.total} clientes da lista de inadimplentes não têm código identificável (nome não bate com a VOZ nem com a ARRECADAÇÃO DETALHADA) e ficam fora das taxas de pagamento.` });
       Q.push({ nivel: 'info', texto: `Cobrança: pagamentos observados até ${F.data(ate)}; quem entrou na lista há poucos dias ainda não teve tempo de pagar (por isso as taxas por prazo usam só clientes com acompanhamento completo).` });
@@ -228,7 +247,7 @@
       const f = fin[m];
       f.inadInicial = num(r.inadimplenciatotal); f.recuperado = num(r.reducao);
     }
-    const months = Object.keys(fin).sort();
+    let months = Object.keys(fin).sort();
 
     // ----- EXTRATO: arrecadação total oficial (soma dos dias do mês: boleto + transferência e cartão) -----
     const ext = {}; let extratoUlt = null;
@@ -238,16 +257,6 @@
       const e = ext[m] || (ext[m] = { total: 0, boleto: 0, cartao: 0, dias: 0, porDia: {} });
       const tv = t != null ? t : (b || 0) + (c || 0); e.total += tv; e.boleto += b || 0; e.cartao += c || 0; e.dias++; e.porDia[+d.slice(8, 10)] = (e.porDia[+d.slice(8, 10)] || 0) + tv;
       if (!extratoUlt || d > extratoUlt) extratoUlt = d;
-    }
-    for (const m of months) {
-      const e = ext[m]; if (!e) continue;
-      const f = fin[m], dif = e.total - f.arr;
-      f.boleto = e.boleto; f.cartao = e.cartao;
-      if (Math.abs(dif) > 0.005) {
-        Q.push({ nivel: 'aviso', texto: `Arrecadação de ${F.mes(m)}: o EXTRATO soma ${F.brl(e.total)} e a aba FINANCEIRO tem ${F.brl(f.arr)} (diferença ${F.brlS(dif)}). O site usa o EXTRATO.` });
-        f.arr = e.total; f.inadInicial = f.fat - f.arr; f.recuperado = Math.max(0, f.inadInicial - (f.inadAberto || 0));
-        if (f.pj != null) f.pf = f.arr - f.pj;
-      }
     }
     // mês em andamento (ex.: novembro): acumulado do EXTRATO, comparação com o mesmo ponto do mês anterior e projeção pela curva média dos meses completos
     let vigente = null;
@@ -260,6 +269,21 @@
         let antAte = null; if (ea) { antAte = 0; for (let k = 1; k <= ult; k++) antAte += ea.porDia[k] || 0; }
         vigente = { m: mv, ate: extratoUlt, dia: ult, diasMes: daysIn(mv), arr: e.total, boleto: e.boleto, cartao: e.cartao, fracao: frac, projecao: proj, ant, antTotal: ea ? ea.total : null, antAteDia: antAte,
           vsAnt: div(e.total - antAte, antAte), projVsAnt: ea ? div(proj - ea.total, ea.total) : null, porDia: e.porDia, antPorDia: ea ? ea.porDia : null, curva };
+      }
+    }
+    // o mês em andamento (extrato até antes do último dia) NÃO entra nos meses fechados: aparece só como "mês vigente"
+    if (vigente) {
+      vigente.parcial = vigente.dia < vigente.diasMes; vigente.fat = fin[vigente.m] ? fin[vigente.m].fat : null;
+      if (vigente.parcial && fin[vigente.m]) { delete fin[vigente.m]; months = months.filter((m) => m !== vigente.m); }
+    }
+    for (const m of months) {
+      const e = ext[m]; if (!e) continue;
+      const f = fin[m], dif = e.total - f.arr;
+      f.boleto = e.boleto; f.cartao = e.cartao;
+      if (Math.abs(dif) > 0.005) {
+        Q.push({ nivel: 'aviso', texto: `Arrecadação de ${F.mes(m)}: o EXTRATO soma ${F.brl(e.total)} e a aba FINANCEIRO tem ${F.brl(f.arr)} (diferença ${F.brlS(dif)}). O site usa o EXTRATO.` });
+        f.arr = e.total; f.inadInicial = f.fat - f.arr; f.recuperado = Math.max(0, f.inadInicial - (f.inadAberto || 0));
+        if (f.pj != null) f.pf = f.arr - f.pj;
       }
     }
     if (Object.keys(ext).length) Q.push({ nivel: 'info', texto: `Arrecadação total vem da aba EXTRATO (soma diária), até ${F.data(extratoUlt)}.` });
@@ -314,6 +338,21 @@
     if (payInval) Q.push({ nivel: 'aviso', texto: `${payInval} pagamentos sem data válida na aba ARRECADAÇÃO DETALHADA foram ignorados.` });
     const nZero = pay.filter((p) => p.v === 0).length;
     if (nZero) Q.push({ nivel: 'info', texto: `${F.n(nZero)} pagamentos aparecem com valor em branco ou R$ 0,00 na aba detalhada; o site trata como R$ 0,00 e analisa em seção própria.` });
+
+    // ----- Grupo Brisanet por empresa, direto da ARRECADAÇÃO DETALHADA (códigos de config.grupoBrisanet: Brisanet, S&L Locadora, 4J Telecom) -----
+    const empresaGrupo = (cfg.grupoBrisanet || []).map(Number), grupoMes = {};
+    for (const p of pay) {
+      const i = empresaGrupo.indexOf(p.cod); if (i < 0) continue;
+      const g = grupoMes[p.m] || (grupoMes[p.m] = { grupo: 0, brisanet: 0, sl: 0, j4: 0 });
+      g.grupo += p.v; g[['brisanet', 'sl', 'j4'][i] || 'brisanet'] += p.v;
+    }
+    for (const m of months) {
+      const g = grupoMes[m]; if (!g) continue; const f = fin[m];
+      if (f.grupo != null && Math.abs(f.grupo - g.grupo) > 1) Q.push({ nivel: 'aviso', texto: `Grupo Brisanet em ${F.mes(m)}: a aba FINANCEIRO tem ${F.brl(f.grupo)} e a ARRECADAÇÃO DETALHADA soma ${F.brl(g.grupo)} (diferença ${F.brlS(g.grupo - f.grupo)}). O site usa a DETALHADA.` });
+      f.grupo = g.grupo; f.brisanet = g.brisanet; f.sl = g.sl; f.j4 = g.j4;
+      if (f.pj != null) f.outrosPj = f.pj - f.grupo;
+    }
+    if (Object.keys(grupoMes).length) Q.push({ nivel: 'info', texto: 'Grupo Brisanet e SVA vêm da ARRECADAÇÃO DETALHADA, pelos códigos cadastrados (config.js).' });
 
     // ----- eventos -----
     const ROT = { CANCELAMENTOS: 'CANCELAMENTOS', INSTALACOES: 'INSTALAÇÕES', RETENCAO: 'RETENÇÃO', DESCONTO: 'DESCONTO', EQUIPAMENTOS: 'EQUIPAMENTOS', SPC: 'SPC' };
@@ -449,8 +488,115 @@
     const detByM = {}; for (const p of pay) detByM[p.m] = (detByM[p.m] || 0) + p.v;
     const conf = months.map((m) => ({ m, oficial: fin[m].arr, detalhado: detByM[m] || 0, dif: (detByM[m] || 0) - fin[m].arr }));
 
-    return { cfg, inicio, hol, months, fin, rec, ass, tick, pay, canc, inst, ret, desc, equip, spc, just, pjc, svaByM, fimMes, cont, zeros, payByCod, tagsOf,
-      ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip, extratoUlt, vigente, cob: analisaCobranca(raw.COBRANCA, Q) };
+    return { ext, cfg, inicio, hol, months, fin, rec, ass, tick, pay, canc, inst, ret, desc, equip, spc, just, pjc, svaByM, fimMes, cont, zeros, payByCod, tagsOf,
+      ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip, extratoUlt, vigente, parcial: vigente && vigente.parcial ? vigente.m : null, grupoMes, cob: analisaCobranca(raw.COBRANCA, Q, cfg) };
+  }
+
+  /* ---------------- projeção do mês: ritmo x ritmo ajustado por instalações e cancelamentos ----------------
+     Ritmo: acumulado do extrato até o dia ÷ fração média acumulada nesse dia (meses completos anteriores).
+     Ajuste: o ritmo já "carrega" o efeito médio de instalações e cancelamentos dos meses anteriores. O ajuste soma só a DIFERENÇA do mês
+     em relação à média histórica, com o mesmo corte de dia (para não contar duas vezes):
+       primeira fatura = ticket da instalação + ticket da mensalidade (novas vendas); fatura gerada 10 dias antes do vencimento;
+       paga no mês de (instalação + 10 dias) se o dia habitual de pagamento >= dia dessa data, senão no mês seguinte;
+       Brisanet: paga no 2º mês depois da instalação (R$ 250,00 + R$ 79,90);
+       cancelamento (exceto contingente, que já não pagava) deixa de pagar a mensalidade do mês. */
+  const BRIS = { inst: 250, mens: 79.9, atraso: 2 };
+  function distDia(M) { // probabilidade de pagar até cada dia do mês, por tipo (DETALHADA, só pagamentos > 0 de meses fechados)
+    const out = {};
+    for (const tp of ['PF', 'PJ']) {
+      const cnt = new Array(32).fill(0); let n = 0;
+      for (const p of M.pay) if (p.tipo === tp && p.v > 0 && M.months.includes(p.m)) { cnt[+p.d.slice(8, 10)]++; n++; }
+      const cum = new Array(32).fill(0); let a = 0; for (let d = 1; d <= 31; d++) { a += cnt[d]; cum[d] = n ? a / n : 0; }
+      out[tp] = { n, cum }; // cum[d] = P(dia de pagamento <= d)
+    }
+    return out;
+  }
+  const tickerDe = (M, m) => { const ms = Object.keys(M.tick).filter((x) => x <= m).sort(); for (let i = ms.length - 1; i >= 0; i--) { const t = M.tick[ms[i]]; if (t && (t.instpf != null || t.menspf != null || t.instpj != null || t.menspj != null)) return t; } return {}; };
+  const addDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  function efeitoInst(M, DD, m, dia) { // arrecadação esperada em m vinda da 1ª fatura das instalações conhecidas até (m, dia)
+    const corte = `${m}-${String(dia).padStart(2, '0')}`, t = tickerDe(M, m); let v = 0;
+    for (const i of M.inst) {
+      if (i.d > corte) continue;
+      if (i.tipo === 'BRISANET') { if (addM(i.m, BRIS.atraso) === m) v += BRIS.inst + BRIS.mens; continue; }
+      const tp = i.tipo === 'PJ' ? 'PJ' : 'PF', val = tp === 'PJ' ? (t.instpj || 0) + (t.menspj || 0) : (t.instpf || 0) + (t.menspf || 0);
+      const f = addDias(i.d, 10), mf = f.slice(0, 7), D = +f.slice(8, 10); // fatura vence/paga a partir daqui
+      if (mf === m) v += val * (1 - (DD[tp].cum[D - 1] || 0)); // paga no próprio mês se o dia habitual >= D
+      else if (addM(mf, 1) === m) v += val * (DD[tp].cum[D - 1] || 0); // quem paga antes de D só paga no mês seguinte
+    }
+    return v;
+  }
+  function efeitoCanc(M, DD, m, dia) { // mensalidade que deixa de entrar em m por cancelamentos (exceto contingentes)
+    const corte = `${m}-${String(dia).padStart(2, '0')}`, ant = addM(m, -1); let v = 0;
+    for (const c of M.canc) {
+      if (c.motivo === 'CONTINGENTE' || !c.valor || c.d > corte) continue;
+      const tp = c.tipo === 'PF' ? 'PF' : 'PJ', x = +c.d.slice(8, 10);
+      if (c.m === ant) v += c.valor; else if (c.m === m) v += c.valor * (1 - (DD[tp].cum[x] || 0));
+    }
+    return v;
+  }
+  function projecaoMes(M, m, dia, DD) {
+    DD = DD || distDia(M); const e = M.ext && M.ext[m]; if (!e) return null;
+    const comp = Object.keys(M.ext).filter((x) => x < m && M.ext[x].dias >= daysIn(x)).sort();
+    if (comp.length < 2) return null;
+    const cum = (x, d) => { let a = 0; for (let k = 1; k <= d; k++) a += M.ext[x].porDia[k] || 0; return a; };
+    const fr = avg(comp.map((x) => (M.ext[x].total ? cum(x, dia) / M.ext[x].total : 0)));
+    if (!(fr > 0.05)) return null;
+    const acum = cum(m, dia), ritmo = acum / fr;
+    // histórico do efeito: só meses com dados de instalação/cancelamento nos 2 meses anteriores
+    const iniI = M.inst.length ? M.inst.map((i) => i.m).sort()[0] : null, iniC = M.canc.length ? M.canc.map((i) => i.m).sort()[0] : null;
+    const hist = comp.filter((x) => iniI && iniC && addM(x, -2) >= iniI && addM(x, -2) >= iniC);
+    if (hist.length < 2) return { m, dia, acum, fracao: fr, ritmo, ajustada: null, ajuste: null };
+    const hI = avg(hist.map((x) => efeitoInst(M, DD, x, dia))), hC = avg(hist.map((x) => efeitoCanc(M, DD, x, dia)));
+    const eI = efeitoInst(M, DD, m, dia), eC = efeitoCanc(M, DD, m, dia), ajI = eI - hI, ajC = -(eC - hC), aj = ajI + ajC;
+    return { m, dia, acum, fracao: fr, ritmo, ajustada: ritmo + aj, ajuste: aj, ajusteInst: ajI, ajusteCanc: ajC, instMes: eI, instHist: hI, cancMes: eC, cancHist: hC, nHist: hist.length };
+  }
+  /* teste retroativo: refaz a projeção de cada mês fechado em vários dias e compara com o realizado */
+  function backtestProjecao(M, dias) {
+    dias = dias || [8, 12, 16, 20, 24]; const DD = distDia(M), out = [];
+    for (const m of M.months) {
+      const e = M.ext && M.ext[m]; if (!e || e.dias < daysIn(m)) continue;
+      for (const d of dias) { const r = projecaoMes(M, m, d, DD); if (r && r.ajustada != null) out.push({ m, dia: d, real: e.total, ritmo: r.ritmo, ajustada: r.ajustada, eR: (r.ritmo - e.total) / e.total, eA: (r.ajustada - e.total) / e.total }); }
+    }
+    if (!out.length) return null;
+    const mape = (k) => avg(out.map((x) => Math.abs(x[k]))), por = dias.map((d) => { const o = out.filter((x) => x.dia === d); return { dia: d, n: o.length, ritmo: o.length ? avg(o.map((x) => Math.abs(x.eR))) : null, ajustada: o.length ? avg(o.map((x) => Math.abs(x.eA))) : null }; });
+    const mR = mape('eR'), mA = mape('eA');
+    return { linhas: out, meses: [...new Set(out.map((x) => x.m))], mapeRitmo: mR, mapeAjustada: mA, vies: { ritmo: avg(out.map((x) => x.eR)), ajustada: avg(out.map((x) => x.eA)) }, por, melhor: mA < mR ? 'ajustada' : 'ritmo' };
+  }
+
+  /* método com menor erro médio no teste retroativo, olhando o dia testado mais próximo do dia atual */
+  function metodoPara(bt, dia) {
+    if (!bt || !bt.por.length) return 'ritmo';
+    const p = bt.por.filter((x) => x.n && x.ritmo != null && x.ajustada != null).sort((a, b) => Math.abs(a.dia - dia) - Math.abs(b.dia - dia))[0];
+    return p ? (p.ajustada < p.ritmo ? 'ajustada' : 'ritmo') : 'ritmo';
+  }
+  /* ---------------- análises de PJ por mês escolhido (inclui o mês em andamento) ---------------- */
+  function pjPorMes(M, m) {
+    const atipicos = [], mudaDia = [];
+    for (const c of M.pjc.values()) {
+      const v = c.byM[m];
+      if (v > 0) { // pagamento acima de 1,5× a média do próprio cliente nos outros meses fechados
+        const outros = Object.entries(c.byM).filter(([k, x]) => x > 0 && k !== m && k !== M.parcial).map(([, x]) => x);
+        if (outros.length >= 2) { const mm = avg(outros); if (v > mm * 1.5 && v - mm > 500) atipicos.push({ cod: c.cod, nome: c.nome, tags: c.tags, m, valor: v, media: mm, excesso: v - mm }); }
+      }
+      if (c.dia[m] != null) { // dia em que pagou x dia habitual (média dos outros meses fechados)
+        const outros = Object.keys(c.dia).filter((x) => x !== m && x !== M.parcial).map((x) => c.dia[x]);
+        if (outros.length >= 2) { const hab = avg(outros), dif = c.dia[m] - hab; if (Math.abs(dif) >= 7) mudaDia.push({ cod: c.cod, nome: c.nome, tags: c.tags, m, hab, dia: c.dia[m], dif, valor: c.byM[m] || 0 }); }
+      }
+    }
+    atipicos.sort((a, b) => b.excesso - a.excesso); mudaDia.sort((a, b) => b.valor - a.valor);
+    const fimMes = M.fimMes.filter((x) => x.m === m).sort((a, b) => b.v - a.v);
+    return { m, atipicos, mudaDia, fimMes, fimMesTotal: sum(fimMes, (x) => x.v), fimMesClientes: new Set(fimMes.map((x) => x.cod)).size };
+  }
+  /* meses com pagamento, do mais antigo ao mais novo (inclui o mês em andamento) */
+  const mesesComPagamento = (M) => [...new Set(M.pay.map((p) => p.m))].sort();
+
+  /* ---------------- pagamentos de R$ 0,00: quem entrou e quem saiu em relação ao mês anterior ---------------- */
+  function zerosDiff(M, m) {
+    const set = (mm) => new Set(M.pay.filter((p) => p.m === mm && p.v === 0).map((p) => p.cod));
+    const ant = addM(m, -1), atual = set(m), antes = set(ant), info = new Map(M.zeros.map((z) => [z.cod, z]));
+    const row = (cod, mes) => { const z = info.get(cod) || {}; return { cod, nome: z.nome || `Cliente ${cod}`, tipo: z.tipo || '', tags: z.tags || [], n: M.pay.filter((p) => p.cod === cod && p.m === mes && p.v === 0).length, cancelado: !!z.cancelado, contingente: !!z.contingente, just: z.just || '', soZero: !!z.soZero }; };
+    return { m, ant, temAnterior: antes.size > 0 || mesesComPagamento(M).includes(ant), total: atual.size, totalAnt: antes.size,
+      novos: [...atual].filter((c) => !antes.has(c)).map((c) => row(c, m)), saiu: [...antes].filter((c) => !atual.has(c)).map((c) => row(c, ant)), parcial: M.parcial === m };
   }
 
   /* ---------------- pico de cancelamentos: qual cliente (ou qual padrão) explica um mês muito acima do normal ---------------- */
@@ -522,8 +668,7 @@
 
     // série mensal
     let acc = 0;
-    A.serie = ms.map((m) => {
-      const f = M.fin[m]; acc += f.arr;
+    const mkRow = (m, f, acc) => {
       const cs = M.canc.filter((c) => c.m === m), is = M.inst.filter((c) => c.m === m);
       const by = (arr, t) => arr.filter((x) => x.tipo === t).length;
       const pagantesPF = new Set(M.pay.filter((p) => p.m === m && p.tipo === 'PF' && p.v > 0).map((p) => p.cod)).size;
@@ -534,7 +679,7 @@
       return {
         m, fat: f.fat, arr: f.arr, acum: acc, inadIni: f.inadInicial, recup: f.recuperado, inadAb: f.inadAberto, efic: div(f.arr, f.fat), inadIniPct: div(f.inadInicial, f.fat), inadAbPct: div(f.inadAberto, f.fat),
         pf: f.pf, pj: f.pj, outrosPj: f.outrosPj, grupo: f.grupo, brisanet: f.brisanet, sl: f.sl, j4: f.j4, boleto: f.boleto, cartao: f.cartao, inadPf: f.inadPf, inadPj: f.inadPj,
-        pfPct: div(f.pf, f.arr), pjPct: div(f.pj, f.arr), grupoPct: div(f.grupo, f.arr), grupoPctPj: div(f.grupo, f.pj), sva: M.svaByM[m] || 0, svaPct: div(M.svaByM[m] || 0, f.arr), pfSobrePj: div(f.pf, f.pj),
+        pfPct: div(f.pf, f.arr), pjPct: div(f.pj, f.arr), grupoPct: div(f.grupo, f.arr), grupoPctPj: div(f.grupo, f.pj), outrosPjPct: div(f.outrosPj, f.arr), sva: M.svaByM[m] || 0, svaPct: div(M.svaByM[m] || 0, f.arr), pfSobrePj: div(f.pf, f.pj),
         ativo: M.ass[m] ? M.ass[m].ativo : null, churn: M.ass[m] ? M.ass[m].churn : null, churnPf: M.ass[m] ? M.ass[m].churnPf : null, churnPj: M.ass[m] ? M.ass[m].churnPj : null,
         mensalidade: M.rec[m] ? M.rec[m].mensalidade : null, instalacao: M.rec[m] ? M.rec[m].instalacao : null, ticketMensPj: M.tick[m] ? M.tick[m].menspj : null, ticketMensPf: M.tick[m] ? M.tick[m].menspf : null, ticketInstPj: M.tick[m] ? M.tick[m].instpj : null, ticketInstPf: M.tick[m] ? M.tick[m].instpf : null,
         cancel: cs.length, cancelPf: by(cs, 'PF'), cancelPj: by(cs, 'PJ'), cancelBris: by(cs, 'BRISANET'), cancelMens: sum(cs, (c) => c.valor),
@@ -545,7 +690,11 @@
         spcInc: sum(sp.filter((x) => x.sit.startsWith('INCL')), (x) => x.valor), spcIncN: sp.filter((x) => x.sit.startsWith('INCL')).length,
         spcExc: sum(sp.filter((x) => x.sit.startsWith('EXCL')), (x) => x.valor), spcExcN: sp.filter((x) => x.sit.startsWith('EXCL')).length,
       };
-    });
+    };
+    A.serie = ms.map((m) => { const f = M.fin[m]; acc += f.arr; return mkRow(m, f, acc); });
+    // mês em andamento: mesmos campos, só o que já existe (arrecadação do extrato, cancelamentos, instalações, descontos...); o resto fica em branco
+    const vg = M.vigente, gm = vg && M.grupoMes[vg.m] ? M.grupoMes[vg.m] : {};
+    A.parcial = vg && vg.parcial ? { ...mkRow(vg.m, { fat: vg.fat, arr: vg.arr, inadInicial: null, recuperado: null, inadAberto: null, pf: null, pj: null, outrosPj: null, grupo: gm.grupo == null ? null : gm.grupo, brisanet: gm.brisanet == null ? null : gm.brisanet, sl: gm.sl == null ? null : gm.sl, j4: gm.j4 == null ? null : gm.j4, boleto: vg.boleto, cartao: vg.cartao, inadPf: null, inadPj: null }, null), _parcial: true } : null;
     const dUteis = (m) => { let n = 0; for (let d = 1; d <= daysIn(m); d++) { const iso = `${m}-${String(d).padStart(2, '0')}`, w = wd(iso); if (w !== 0 && w !== 6 && !M.hol.has(iso)) n++; } return n; };
     A.serie.forEach((s, i) => { s.diasUteis = dUteis(s.m); s.arrDiaUtil = s.arr / s.diasUteis; s.varDiaUtil = i > 0 ? div(s.arrDiaUtil - A.serie[i - 1].arrDiaUtil, A.serie[i - 1].arrDiaUtil) : null; });
     A.trimestres = [];
@@ -640,7 +789,7 @@
       antesInicio: cp.filter((c) => c.antesInicio).length, mediaMesesAtraso: avg(cp.map((c) => c.mesesAtraso)),
       mediaMesesDesdeUltimo: avg(cp.filter((c) => c.ultimo).map((c) => (Date.parse(c.d) - Date.parse(c.ultimo)) / 864e5 / 30.4)),
       cidades: grp(cp, (c) => M.cidLabel(c.cidade), () => 0).map((x) => ({ ...x, v: sum(cp.filter((c) => M.cidLabel(c.cidade) === x.k), (c) => c.mens) })).slice(0, 10),
-      planos: grp(cp, (c) => c.plano || 'NÃO INFORMADO', () => 0).map((x) => ({ ...x, v: sum(cp.filter((c) => (c.plano || 'NÃO INFORMADO') === x.k), (c) => c.mens) })),
+      planos: grp(cp, (c) => c.plano || 'NÃO INFORMADO', () => 0).map((x) => { const r = cp.filter((c) => (c.plano || 'NÃO INFORMADO') === x.k), pp = r.map((c) => (c.placas ? c.mens / c.placas : 0)); return { ...x, v: sum(r, (c) => c.mens), placas: sum(r, (c) => c.placas), mn: Math.min(...pp), mx: Math.max(...pp) }; }),
       tipos: grp(cp, (c) => c.tipo, () => 0),
     };
     A.contLista = cp.slice().sort((a, b) => b.semRecup - a.semRecup).slice(0, 25);
@@ -803,5 +952,5 @@
     return L;
   }
 
-  return { F, U: { num, ymd, ym, addM, daysIn, wd, nextBD, sum, avg, div, norm }, build, analyze, diagnostico, bridgePJ, cruzar, pearson, analisaCobranca };
+  return { F, U: { num, ymd, ym, addM, daysIn, wd, nextBD, sum, avg, div, norm }, build, analyze, diagnostico, bridgePJ, cruzar, pearson, analisaCobranca, pjPorMes, zerosDiff, mesesComPagamento, projecaoMes, backtestProjecao, metodoPara };
 });

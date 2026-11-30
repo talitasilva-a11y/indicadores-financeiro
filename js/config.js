@@ -38,6 +38,8 @@ window.SITE_CONFIG = {
 
   grupoBrisanet: [154, 11239, 16306],   // Brisanet, S&L Locadora e 4J Telecom (códigos)
   sva: [17123],                         // Rosa Master
+  discadorPJdesde: '2026-12-01',        // PJ entra no discador nesta data (antes: cobrança manual; base fixa em data/baseline-pj.js)
+  recuperacaoPorPagamentosDesde: '2026-12-01', // a partir daqui a recuperação também é calculada pelos pagamentos (em paralelo à da planilha)
   mensalidadesEmAtraso: 3,              // contingente = 3 mensalidades em atraso
 
   /* Feriados que empurram o crédito no extrato para o próximo dia útil (inclui os do Ceará) */
