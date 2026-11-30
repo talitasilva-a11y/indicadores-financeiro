@@ -80,3 +80,14 @@ test('cobrança: prazos por coorte, só médias e clientes sem código fora das 
   assert.equal(c.semCod, 1);
   assert.equal(JSON.stringify(c).includes('mediana'), false);
 });
+
+test('cobrança: PF sem cobrança é detalhado por SPC e cancelamento (sem nomes)', () => {
+  const l = (entrada, atraso, spc, canc, cont) => ({ tipo: 'PF', entrada, atraso_entrada: atraso, valor: 100, canal: '', contato: '', n_voz: 0, n_chat: 0, dias_lista: 1, codigo_ok: 0, pagou: '', valor_pago: '', dias_entrada: '', dias_contato: '', canal_pagou: '', no_spc: spc, cancelado: canc, contingente: cont, observado_ate: '2026-11-30' });
+  const c = analisaCobranca([l('2026-11-13', 200, 1, 1, 1), l('2026-11-13', 300, 1, 0, 0), l('2026-11-13', 250, 0, 1, 0), l('2026-11-13', 365, 0, 0, 0)]);
+  const d = c.semDet;
+  assert.equal(d.n, 4); assert.equal(d.acima180, 4); assert.equal(d.atrasoMin, 200); assert.equal(d.atrasoMax, 365);
+  assert.equal(d.spc, 2); assert.equal(d.canc, 2); assert.equal(d.cont, 1);
+  assert.equal(d.ambos, 1); assert.equal(d.soSpc, 1); assert.equal(d.soCanc, 1); assert.equal(d.nenhum, 1);
+  assert.equal(d.ambos + d.soSpc + d.soCanc + d.nenhum, d.n, 'os quatro grupos fecham o total');
+  assert.equal(d.f1, 2, '181 a 270 dias'); assert.equal(d.f2, 2, 'mais de 270 dias');
+});

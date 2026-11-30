@@ -169,6 +169,7 @@ for lin, v, i, t, mo in zip(c['_linha'], c['valor'], c['id'], c['_d'], c['motivo
     if v == 0 and str(mo).strip().upper() != 'POC': aviso('CANCELAMENTOS', lin, 'Mensalidade zerada', '', i, dstr(t))
 cont_nomes = set(c.loc[c['motivo'].astype(str).str.strip().str.upper() == 'CONTINGENTE', 'cliente'].map(norm))
 canc_nomes = set(c['cliente'].map(norm))
+NK_CANC = {nk(x) for x in c['cliente']}; NK_CONT = {nk(x) for x in c.loc[c['motivo'].astype(str).str.strip().str.upper() == 'CONTINGENTE', 'cliente']}  # só para marcar a cobrança; nomes nunca são gravados
 ativ = [pdate(v)[0] for v in c['ativacao']]
 c['ativacao'] = [iso(t) for t in ativ]
 c['permanencia_meses'] = [None if (a is None or d is None) else round((d - a).days / 30.44, 1) for a, d in zip(ativ, c['_d'])]
@@ -206,6 +207,7 @@ nn = s['nome'].map(norm)
 inc = s['situacao'].astype(str).str.upper().str.startswith('INCL')
 s['casa_contingente'] = (inc & nn.isin(cont_nomes)).astype(int)
 s['casa_cancelamento'] = (inc & nn.isin(canc_nomes)).astype(int)
+NK_SPC = {nk(x) for x in s.loc[inc, 'nome']}  # inclusões no SPC (nomes completos só para cruzar)
 s['nome'] = s['nome'].map(mascara)
 dados['SPC'] = linhas(s, ['_linha', 'data', 'data_texto', 'nome', 'tipo', 'valor', 'situacao', 'tempo_recuperacao', 'casa_contingente', 'casa_cancelamento'])
 
@@ -223,7 +225,7 @@ if tem_aba('EXTRATO'):
     dados['EXTRATO'] = linhas(ex, ['_linha', 'data', 'data_texto', 'boleto', 'cartao', 'total'])
 
 # ---------------- COBRANÇA (anônima): quanto tempo o cliente leva para pagar depois de entrar na lista e de ser cobrado ----------------
-def monta_cobranca(lista, voz, chat, det):
+def monta_cobranca(lista, voz, chat, det, marcas=None):
     """Uma linha por cliente que entrou na lista de inadimplentes. NÃO sai nome, documento nem telefone: só tipo, datas, valores e canal."""
     def d10(v): return re.sub(r'\D', '', str(int(v)) if isinstance(v, (int, float, np.integer, np.floating)) and not pd.isna(v) else str(v))
     def tel9(v): return d10(v)[-9:]
@@ -255,6 +257,7 @@ def monta_cobranca(lista, voz, chat, det):
         x = c['dias'].setdefault(d_, {'valor': 0.0, 'atraso': 0})
         x['valor'] += money(val) or 0.0
         a = money(atraso); x['atraso'] = max(x['atraso'], int(a) if a is not None else 0)
+    marcas = marcas or {}; m_spc, m_canc, m_cont = marcas.get('spc', set()), marcas.get('canc', set()), marcas.get('cont', set())
     out = []
     for n, c in cli.items():
         entrada = min(c['dias']); x = c['dias'][entrada]
@@ -277,14 +280,14 @@ def monta_cobranca(lista, voz, chat, det):
         out.append({'tipo': 'PJ' if c['pj'] else 'PF', 'entrada': entrada, 'atraso_entrada': x['atraso'], 'valor': round(x['valor'], 2), 'canal': canal, 'contato': contato,
                     'n_voz': len(vd), 'n_chat': len(cd), 'dias_lista': len(c['dias']), 'codigo_ok': 0 if cod is None else 1, 'pagou': pagou, 'valor_pago': val_pago,
                     'dias_entrada': difd(entrada, pagou) if pagou else None, 'dias_contato': difd(contato, pagou) if (pagou and contato) else None,
-                    'canal_pagou': canal_pagou, 'observado_ate': ultimo or None})
+                    'canal_pagou': canal_pagou, 'no_spc': int(n in m_spc), 'cancelado': int(n in m_canc), 'contingente': int(n in m_cont), 'observado_ate': ultimo or None})
     return out
 
 if all(tem_aba(a) for a in ('INADIMPLÊNCIA DETALHADA', 'DISCADOR VOZ', 'DISCADOR CHAT')):
     _l = renomeia(tabela('INADIMPLÊNCIA DETALHADA'), 'INADIMPLÊNCIA DETALHADA', {'Data do relatório': ['Data relatorio'], 'Cliente': [], 'Documento': [], 'Atraso (dias)': ['Atraso'], 'Valor (R$)': ['Valor']})
     _v = renomeia(tabela('DISCADOR VOZ'), 'DISCADOR VOZ', {'Nome do Cliente': ['Cliente', 'Nome'], 'Id do Cliente': ['Id', 'Código', 'Codigo'], 'Telefone': [], 'Data': []})
     _c = renomeia(tabela('DISCADOR CHAT'), 'DISCADOR CHAT', {'CLIENTE': ['Nome do Cliente', 'Nome'], 'TELEFONE': [], 'Data': []})
-    dados['COBRANCA'] = monta_cobranca(_l, _v, _c, det)
+    dados['COBRANCA'] = monta_cobranca(_l, _v, _c, det, {'spc': NK_SPC, 'canc': NK_CANC, 'cont': NK_CONT})
 
 avisos_uf()
 dados['AVISOS'] = AVISOS

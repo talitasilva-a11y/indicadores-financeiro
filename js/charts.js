@@ -29,7 +29,16 @@
   }
   const txt = (g, x, y, s, o) => { o = o || {}; return g.append('text').attr('x', x).attr('y', y).attr('dy', o.dy || '0.32em').attr('text-anchor', o.anchor || 'start').attr('font-family', FONT).attr('font-size', o.size || 11).attr('font-weight', o.weight || 400).attr('fill', o.fill || PAL.eixo).text(s); };
   const leftM = (labels) => 12 + Math.max(...labels.map((s) => String(s).length)) * 6.2;
-  const pickX = (cats, inner, min) => { const k = Math.max(1, Math.ceil((cats.length * (min || 46)) / Math.max(1, inner))); return cats.filter((_, i) => i % k === 0); };
+  // escolhe quais rótulos do eixo X escrever, levando em conta o tamanho do maior rótulo (senão eles se sobrepõem)
+  const pickX = (cats, inner, min, xlf) => { const mw = Math.max(min || 46, xlf ? Math.max(...cats.map((c) => String(xlf(c)).length)) * 6 + 14 : 0), k = Math.max(1, Math.ceil((cats.length * mw) / Math.max(1, inner))); return cats.filter((_, i) => i % k === 0); };
+  // quebra um rótulo em linhas de até n caracteres (por espaço ou depois de →)
+  function wrapLabel(str, n) {
+    if (str.length <= n) return [str];
+    const parts = str.split(/(?<=→)|\s+/).filter(Boolean), lines = []; let cur = '';
+    parts.forEach((p) => { const t = cur ? (cur.endsWith('→') ? cur + p : cur + ' ' + p) : p; if (t.length <= n || !cur) cur = t; else { lines.push(cur); cur = p; } });
+    if (cur) lines.push(cur); return lines;
+  }
+  const txtLinhas = (svg, x, yBase, lines, o) => lines.forEach((l, i) => txt(svg, x, yBase + (i - (lines.length - 1)) * 14, l, o));
   function empty(el, msg) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'vazio'; p.textContent = msg || 'Sem dados para este período.'; el.append(p); }
   function grid(svg, y, x0, x1, ticks, fmt) {
     ticks.forEach((t) => { svg.append('line').attr('x1', x0).attr('x2', x1).attr('y1', y(t)).attr('y2', y(t)).attr('stroke', PAL.grade).attr('stroke-dasharray', t === 0 ? null : '3 4'); txt(svg, x0 - 8, y(t), fmt(t), { anchor: 'end' }); });
@@ -52,6 +61,15 @@
     const t = svg.append('text').attr('font-family', FONT).attr('font-size', LS).attr('font-weight', 500).attr('fill', fill || PAL.grafite).text(str);
     if (rot) t.attr('transform', `translate(${x},${dir === 'up' ? y - 4 : y + 4}) rotate(-90)`).attr('text-anchor', dir === 'up' ? 'start' : 'end').attr('dy', '0.35em');
     else t.attr('x', x).attr('y', dir === 'up' ? y - 6 : y + 13).attr('text-anchor', 'middle');
+  }
+  // escreve os valores sem sobreposição: os de maior prioridade primeiro; o que colidir com um já escrito é omitido (fica no balão)
+  function colocaRotulos(svg, L, bloq) {
+    const kept = (bloq || []).slice();
+    L.sort((a, b) => (b.p || 0) - (a.p || 0)).forEach((q) => {
+      const w = String(q.str).length * 5.8 + 4, ty = q.dir === 'up' ? q.y - 6 : q.y + 13, box = { l: q.x - w / 2, r: q.x + w / 2, t: ty - 10, b: ty + 3 };
+      if (kept.some((k) => box.l < k.r && k.l < box.r && box.t < k.b && k.t < box.b)) return;
+      kept.push(box); valor(svg, q.x, q.y, q.str, q.dir, false, q.fill);
+    });
   }
   function tooltip(el) {
     let t = el.querySelector(':scope > .tip');
@@ -83,16 +101,17 @@
     const { svg, W, defs } = base(el, H, o.label);
     const x = d3.scalePoint(cats, [m.l + 6, W - m.r]).padding(0.35), y = d3.scaleLinear(y0.domain(), [H - m.b, m.t]);
     grid(svg, y, m.l, W - m.r + 24, y.ticks(4), fmt);
-    pickX(cats, W - m.l - m.r).forEach((c) => txt(svg, x(c), H - 9, xl(c), { anchor: 'middle' }));
-    const pills = [];
+    pickX(cats, W - m.l - m.r, 46, xl).forEach((c) => txt(svg, x(c), H - 9, xl(c), { anchor: 'middle' }));
+    const pills = [], Lb = [];
     S.forEach((s, i) => {
       const col = s.color || SERIES[i % SERIES.length], pts = rows.filter((r) => r[s.key] != null && !isNaN(r[s.key]));
       if (!pts.length) return;
       if (s.area) svg.append('path').datum(pts).attr('d', d3.area().x((r) => x(r.x)).y0(y(Math.max(y0.domain()[0], Math.min(0, y0.domain()[1])))).y1((r) => y(r[s.key])).curve(d3.curveMonotoneX)).attr('fill', grad(defs, col));
       svg.append('path').datum(pts).attr('d', d3.line().x((r) => x(r.x)).y((r) => y(r[s.key])).curve(d3.curveMonotoneX)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.4).attr('stroke-linecap', 'round').attr('stroke-dasharray', s.dash || null);
-      if (o.labels === true) pts.forEach((r) => valor(svg, x(r.x), y(r[s.key]), fl(r[s.key]), 'up', false));
+      if (o.labels === true) pts.forEach((r) => Lb.push({ x: x(r.x), y: y(r[s.key]), str: fl(r[s.key]), dir: 'up', p: Math.abs(r[s.key]) }));
       else { const last = pts[pts.length - 1]; svg.append('circle').attr('cx', x(last.x)).attr('cy', y(last[s.key])).attr('r', 4.2).attr('fill', '#fff').attr('stroke', col).attr('stroke-width', 2.4); if (o.labels !== false) pills.push({ x: x(last.x) + 8, y: y(last[s.key]), str: fl(last[s.key]), col }); }
     });
+    colocaRotulos(svg, Lb, y.ticks(4).map((t) => ({ l: m.l - 8 - String(fmt(t)).length * 6, r: m.l - 6, t: y(t) - 8, b: y(t) + 8 })));
     // rótulos de fim de linha que se sobrepõem são afastados na vertical
     pills.sort((a, b) => a.y - b.y).forEach((q, i, arr) => { const w = q.str.length * 6.4 + 12; for (let j = 0; j < i; j++) { const o2 = arr[j], w2 = o2.str.length * 6.4 + 12; if (Math.abs(q.y - o2.y) < 22 && q.x < o2.x + w2 && o2.x < q.x + w) q.y = o2.y + 22; } pill(svg, q.x, q.y, q.str, q.col); });
     const tip = tooltip(el), step = x.step();
@@ -125,15 +144,19 @@
     const totais = rows.map((r) => (stacked ? tot(r) : d3.max(S, (s) => r[s.key] || 0))), keep = new Set(sparse ? [rows[totais.indexOf(d3.max(totais))].x, rows[rows.length - 1].x] : []);
     const lf = sparse ? o.fmt : fl, mostra = (r) => showTot && (!sparse || keep.has(r.x));
     const need = showTot ? 16 : 4, hasNeg = loV < 0;
-    const H = (o.H || 240) * ESC, H2 = H + need * (hasNeg ? 2 : 1), m = { t: 8 + need, r: rightM, b: 26 + (hasNeg ? need : 0), l: left };
+    // rótulos do eixo X: se não cabem em uma linha, quebram em até 3; se mesmo assim não cabem, escreve só alguns
+    const maxCh = Math.max(4, Math.floor(band / 6.4)), labs = cats.map((c) => wrapLabel(String(xl(c)), maxCh)), linhasMax = Math.max(...labs.map((a) => a.length));
+    const encaixa = linhasMax <= 3 && labs.every((a) => a.every((l) => l.length <= maxCh)), extraX = encaixa ? (linhasMax - 1) * 14 : 0;
+    const H = (o.H || 240) * ESC, H2 = H + need * (hasNeg ? 2 : 1) + extraX, m = { t: 8 + need, r: rightM, b: 26 + (hasNeg ? need : 0) + extraX, l: left };
     const { svg, W } = base(el, H2, o.label);
     const x = d3.scaleBand(cats, [m.l, W - m.r]).padding(0.3), y = d3.scaleLinear(y0.domain(), [H2 - m.b, m.t]), yr = yr0 ? d3.scaleLinear(yr0.domain(), [H2 - m.b, m.t]) : null;
     grid(svg, y, m.l, W - m.r, y.ticks(4), fmt);
     if (yr) yr.ticks(4).forEach((t) => txt(svg, W - m.r + 8, yr(t), L.fmt ? L.fmt(t) : t, { anchor: 'start', fill: L.color || PAL.laranja }));
-    pickX(cats, W - m.l - m.r, 40).forEach((c) => txt(svg, x(c) + x.bandwidth() / 2, H2 - 9, xl(c), { anchor: 'middle' }));
+    if (encaixa) cats.forEach((c, i) => txtLinhas(svg, x(c) + x.bandwidth() / 2, H2 - 9, labs[i], { anchor: 'middle' }));
+    else pickX(cats, W - m.l - m.r, 40, xl).forEach((c) => txt(svg, x(c) + x.bandwidth() / 2, H2 - 9, xl(c), { anchor: 'middle' }));
     const xi = d3.scaleBand(S.map((s) => s.key), [0, x.bandwidth()]).padding(0.12);
     const colOf = (r, s, i) => (o.colorFn ? o.colorFn(r, s, i) : o.signColor ? (r[s.key] < 0 ? PAL.negativo : PAL.positivo) : (s.color || SERIES[i % SERIES.length]));
-    const g = svg.append('g');
+    const g = svg.append('g'), Lb = [];
     rows.forEach((r) => {
       const par = o.parcial && r[o.parcial], ex = par ? { stroke: PAL.violetaEscuro, opacity: 0.55 } : null;
       let acc = 0; const cx0 = x(r.x) + x.bandwidth() / 2;
@@ -148,11 +171,12 @@
           const w = Math.min(bw, xi.bandwidth()), y1 = y(Math.max(0, v)), y2 = y(Math.min(0, v)), so = S.filter((q) => r[q.key] != null).length === 1;
           const bx = so ? x(r.x) + (x.bandwidth() - w) / 2 : x(r.x) + xi(s.key) + (xi.bandwidth() - w) / 2; // linha com um só valor fica centralizada
           rbar(g, bx, y1, w, Math.max(0, y2 - y1), 4, col, ex);
-          if (mostra(r)) valor(svg, bx + w / 2, v >= 0 ? y1 : y2, lf(v), v >= 0 ? 'up' : 'down', rot);
+          if (mostra(r)) Lb.push({ x: bx + w / 2, y: v >= 0 ? y1 : y2, str: lf(v), dir: v >= 0 ? 'up' : 'down', p: Math.abs(v) });
         }
       });
-      if (stacked && mostra(r)) valor(svg, cx0, y(acc), lf(acc), 'up', rot, PAL.eixo);
+      if (stacked && mostra(r)) Lb.push({ x: cx0, y: y(acc), str: lf(acc), dir: 'up', fill: PAL.eixo, p: acc });
     });
+    colocaRotulos(svg, Lb, y.ticks(4).map((t) => ({ l: m.l - 8 - String(fmt(t)).length * 6, r: m.l - 6, t: y(t) - 8, b: y(t) + 8 })));
     if (yr) {
       const pts = rows.filter((r) => r[L.key] != null && !isNaN(r[L.key])), col = L.color || PAL.laranja;
       svg.append('path').datum(pts).attr('d', d3.line().x((r) => x(r.x) + x.bandwidth() / 2).y((r) => yr(r[L.key])).curve(d3.curveMonotoneX)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', 2.4);
@@ -202,9 +226,9 @@
     rows.forEach((r, i) => {
       const lx = side ? size + 40 : 14, ly = side ? 14 + i * 24 : size + 22 + i * 20;
       svg.append('rect').attr('x', lx).attr('y', ly - 5).attr('width', 10).attr('height', 10).attr('rx', 3).attr('fill', col(r, i));
-      let t = String(r.label); const mc = Math.floor(((side ? W - lx - 100 : W - 120) - 20) / 6.4); if (t.length > mc) t = t.slice(0, Math.max(1, mc - 1)) + '…';
+      let t = String(r.label); const mc = Math.floor(((side ? W - lx - (o.valores ? 150 : 100) : W - (o.valores ? 160 : 120)) - 20) / 6.4); if (t.length > mc) t = t.slice(0, Math.max(1, mc - 1)) + '…';
       txt(svg, lx + 18, ly, t, { fill: PAL.grafite, size: 11.5 });
-      txt(svg, W - 12, ly, Math.round(r.value / total * 100) + '%', { anchor: 'end', weight: 600, fill: PAL.grafite, size: 11.5 });
+      txt(svg, W - 12, ly, (o.valores ? o.fmt(r.value) + ' · ' : '') + Math.round(r.value / total * 100) + '%', { anchor: 'end', weight: 600, fill: PAL.grafite, size: 11.5 });
     });
   }
 
@@ -219,7 +243,7 @@
     const { svg, W } = base(el, H, o.label);
     const x = d3.scaleBand(bars_.map((b) => b.label), [m.l, W - m.r]).padding(0.3), y = d3.scaleLinear(y0.domain(), [H - m.b, m.t]);
     grid(svg, y, m.l, W - m.r, y.ticks(4), fmt);
-    const tip = tooltip(el), ft = o.fmtTip || F.brl, fs = o.fmtTipS || F.brlS, g = svg.append('g');
+    const tip = tooltip(el), ft = o.fmtTip || F.brl, fs = o.fmtTipS || F.brlS, g = svg.append('g'), Lb = [], estreito = x.bandwidth() < 76, comp = (v) => (v < 0 ? '-' : '+') + fmt(Math.abs(v));
     bars_.forEach((b, i) => {
       const top = b.total ? y(b.b) : y(Math.max(b.a, b.b)), bot = b.total ? H - m.b : y(Math.min(b.a, b.b));
       const col = b.total ? PAL.grafite : b.value >= 0 ? PAL.positivo : PAL.negativo, cx = x(b.label) + x.bandwidth() / 2;
@@ -228,10 +252,11 @@
       svg.append('rect').attr('x', x(b.label)).attr('width', x.bandwidth()).attr('y', m.t).attr('height', H - m.t - m.b).attr('fill', 'transparent')
         .on('pointermove', (ev) => { const [px, py] = d3.pointer(ev, svg.node()); tip.show(px * (el.clientWidth || W) / W, py, b.label, [[b.total ? 'Valor' : 'Variação', b.total ? ft(b.value) : fs(b.value)]]); })
         .on('pointerleave', () => tip.hide());
-      valor(svg, cx, top, b.total ? ft(b.value) : fs(b.value), 'up', false);
-      const w = b.label.split(' '), t = svg.append('text').attr('x', cx).attr('y', H - m.b + 15).attr('text-anchor', 'middle').attr('font-family', FONT).attr('font-size', 11).attr('fill', PAL.eixo);
-      if (x.bandwidth() < 84 && w.length > 1) { t.append('tspan').attr('x', cx).text(w[0]); t.append('tspan').attr('x', cx).attr('dy', '1.15em').text(w.slice(1).join(' ')); } else t.text(b.label);
+      Lb.push({ x: cx, y: top, str: b.total ? (estreito ? fmt(b.value) : ft(b.value)) : (estreito ? comp(b.value) : fs(b.value)), dir: 'up', p: 1e12 - i });
+      const lin = wrapLabel(b.label, Math.max(5, Math.floor(x.bandwidth() / 5.6))).slice(0, 3);
+      lin.forEach((l, k) => txt(svg, cx, H - m.b + 15 + k * 14, l, { anchor: 'middle', size: estreito ? 10 : 11 }));
     });
+    colocaRotulos(svg, Lb);
   }
 
   /* Minigráfico dos cards: linha com área em degradê e ponto final. Devolve um elemento SVG. */

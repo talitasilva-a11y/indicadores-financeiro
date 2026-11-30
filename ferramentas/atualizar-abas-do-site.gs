@@ -163,7 +163,7 @@ function tel9_(v) { return String(typeof v === 'number' ? Math.round(v) : (v == 
 function difDias_(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
 function maxAte_(lista, limite) { var m = ''; lista.forEach(function (x) { if (x <= limite && x > m) m = x; }); return m; }
 
-var COBRANCA_CAB = ['tipo', 'entrada', 'atraso_entrada', 'valor', 'canal', 'contato', 'n_voz', 'n_chat', 'dias_lista', 'codigo_ok', 'pagou', 'valor_pago', 'dias_entrada', 'dias_contato', 'canal_pagou', 'observado_ate'];
+var COBRANCA_CAB = ['tipo', 'entrada', 'atraso_entrada', 'valor', 'canal', 'contato', 'n_voz', 'n_chat', 'dias_lista', 'codigo_ok', 'pagou', 'valor_pago', 'dias_entrada', 'dias_contato', 'canal_pagou', 'no_spc', 'cancelado', 'contingente', 'observado_ate'];
 
 /** Uma linha por cliente que entrou na lista. NÃO sai nome, documento nem telefone: só tipo, datas, valores e canal. */
 function cobranca_(src, fuso) {
@@ -195,6 +195,11 @@ function cobranca_(src, fuso) {
     if (!n || !dia) return;
     (chatDias[n] = chatDias[n] || {})[dia] = true; (chatTel[n] = chatTel[n] || []).push(tel9_(pegaAlt_(r, iC, gC[1])));
   });
+  // marcas por nome (só para cruzar; os nomes não saem na aba): SPC (inclusão), CANCELAMENTOS e contingentes
+  var mSpc = {}, mCanc = {}, mCont = {};
+  var tc = src['CANCELAMENTOS'], ts = src['SPC'];
+  if (tc) { var ic = indice_(tc.head); tc.rows.forEach(function (r) { var n = chaveNome_(pega_(r, ic, 'cliente')); if (!n) return; mCanc[n] = true; if (nomeNorm_(pega_(r, ic, 'motivo')) === 'CONTINGENTE') mCont[n] = true; }); }
+  if (ts) { var is = indice_(ts.head); ts.rows.forEach(function (r) { var n = chaveNome_(pega_(r, is, 'nome')); if (n && nomeNorm_(pega_(r, is, 'situacao')).indexOf('INCL') === 0) mSpc[n] = true; }); }
   var cli = {}, ordem = [];
   lista.rows.forEach(function (r) {
     var n = chaveNome_(pegaAlt_(r, iL, gL[1])), dia = data_(pegaAlt_(r, iL, gL[0]), fuso).iso;
@@ -224,7 +229,7 @@ function cobranca_(src, fuso) {
       canalPagou = ult === '' ? '' : (lv === lc ? 'voz+chat' : ult === lv ? 'voz' : 'chat');
       diasE = difDias_(entrada, pagou); diasC = contato ? difDias_(contato, pagou) : '';
     }
-    out.push([c.pj ? 'PJ' : 'PF', entrada, x.atraso, Math.round(x.valor * 100) / 100, canal, contato, vd.length, cd.length, dias.length, cod === '' ? 0 : 1, pagou, valPago, diasE, diasC, pagou ? canalPagou : '', ultimo]);
+    out.push([c.pj ? 'PJ' : 'PF', entrada, x.atraso, Math.round(x.valor * 100) / 100, canal, contato, vd.length, cd.length, dias.length, cod === '' ? 0 : 1, pagou, valPago, diasE, diasC, pagou ? canalPagou : '', mSpc[n] ? 1 : 0, mCanc[n] ? 1 : 0, mCont[n] ? 1 : 0, ultimo]);
   });
   return out;
 }
