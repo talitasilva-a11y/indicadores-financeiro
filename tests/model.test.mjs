@@ -143,3 +143,16 @@ test('mês em andamento com faturamento e inadimplência lançados mostra a % na
   assert.equal(A.parcial.fat, 1000); assert.equal(A.parcial.inadAb, 50); assert.equal(A.parcial.inadAbPct, 0.05);
   assert.equal(A.serie.length, 4, 'o mês em andamento continua fora dos meses fechados');
 });
+
+test('projeção: se o Grupo ainda não pagou, usa o valor típico em vez de zerar', () => {
+  const FINANCEIRO = [], EXTRATO = [], DETALHADA = [], meses = ['2026-01', '2026-02', '2026-03', '2026-04'];
+  const cfgG = { inicio: '2026-01', feriados: [], grupoBrisanet: [154], sva: [] };
+  for (const m of meses) { FINANCEIRO.push({ data: `${m}-01`, faturamento: 100, arrecadacao: 100, inadimplencia: 1 }); const n = new Date(2026, +m.slice(5), 0).getDate(); for (const d of dias(m, n)) EXTRATO.push({ data: d, boleto: 10, cartao: 0, total: d.endsWith('-15') ? 1010 : 10 }); DETALHADA.push({ datadopagamento: `${m}-15`, codigo: 154, cliente: 'GRUPO', tipo: 'PJ', valor: 1000 }); }
+  FINANCEIRO.push({ data: '2026-05-01', faturamento: 0 }); for (const d of dias('2026-05', 12)) EXTRATO.push({ data: d, boleto: 10, cartao: 0, total: 10 });
+  const M = build({ FINANCEIRO, EXTRATO, TICKET_MEDIO: [], CANCELAMENTOS: [], ASSINATURAS: [], DETALHADA, INSTALACOES: [] }, cfgG);
+  const p = FM.projecaoMes(M, '2026-05', 12);
+  assert.ok(p && p.padrao != null);
+  assert.ok(Math.abs(p.gExp - 1000) < 1e-6, 'Grupo ainda não pagou: entra o valor típico (R$ 1.000), não zero');
+  assert.deepEqual(p.grupoAguardando, ['154']);
+  assert.ok(p.padrao > 1250, 'a projeção não perde o Grupo');
+});

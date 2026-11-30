@@ -517,9 +517,9 @@
   const cumDia = (porDia, d) => { let a = 0; for (let k = 1; k <= d; k++) a += (porDia && porDia[k]) || 0; return a; };
   function projCtx(M) { // distribuição dos dias de pagamento e pagamentos do Grupo por dia (calculados uma vez por modelo)
     if (M._pctx) return M._pctx;
-    const gset = new Set((M.cfg && M.cfg.grupoBrisanet) || []), G = {};
-    for (const p of M.pay) if (gset.has(p.cod) && p.v > 0) { const d = +p.d.slice(8, 10); (G[p.m] = G[p.m] || {})[d] = (G[p.m][d] || 0) + p.v; }
-    return (M._pctx = { DD: distDia(M), G, temGrupo: gset.size > 0 && Object.keys(G).length > 0 });
+    const gset = new Set((M.cfg && M.cfg.grupoBrisanet) || []), G = {}, Gc = {};
+    for (const p of M.pay) if (gset.has(p.cod) && p.v > 0) { const d = +p.d.slice(8, 10); (G[p.m] = G[p.m] || {})[d] = (G[p.m][d] || 0) + p.v; const c = ((Gc[p.cod] = Gc[p.cod] || {})[p.m] = Gc[p.cod][p.m] || {}); c[d] = (c[d] || 0) + p.v; }
+    return (M._pctx = { DD: distDia(M), G, Gc, temGrupo: gset.size > 0 && Object.keys(G).length > 0 });
   }
   function efeitoInst(M, DD, m, dia) { // arrecadação esperada em m vinda da 1ª fatura das instalações PF e PJ conhecidas até (m, dia)
     const corte = `${m}-${String(dia).padStart(2, '0')}`, t = tickerDe(M, m); let v = 0;
@@ -543,7 +543,7 @@
   }
   function projecaoMes(M, m, dia) {
     const e = M.ext && M.ext[m]; if (!e) return null;
-    const { DD, G, temGrupo } = projCtx(M), comp = Object.keys(M.ext).filter((x) => x < m && M.ext[x].dias >= daysIn(x)).sort();
+    const { DD, G, Gc, temGrupo } = projCtx(M), comp = Object.keys(M.ext).filter((x) => x < m && M.ext[x].dias >= daysIn(x)).sort();
     if (comp.length < 1) return null;
     const ec = (x, d) => cumDia(M.ext[x].porDia, d), gc = (x, d) => cumDia(G[x], d), gt = (x) => cumDia(G[x], 31);
     const fr = avg(comp.map((x) => (M.ext[x].total ? ec(x, dia) / M.ext[x].total : 0)));
@@ -553,9 +553,16 @@
     if (!compG.length) return r;
     let gexp = 0, gm = 0, fng, ngm;
     if (temGrupo) {
-      const pg = avg(compG.map((x) => gc(x, dia) / gt(x)));
       fng = avg(compG.map((x) => (ec(x, dia) - gc(x, dia)) / (M.ext[x].total - gt(x)))); gm = gc(m, dia); ngm = Math.max(0, acum - gm);
-      gexp = pg >= 0.5 ? gm / pg : avg(compG.slice(-3).map(gt));
+      // Grupo: cada empresa paga de uma vez. Se já pagou (>= metade do valor típico), vale o que foi pago; se ainda não pagou, vale o valor típico
+      // (média dos 3 últimos meses) e, para a Brisanet, as instalações dela que caem no mês (R$ 250,00 + R$ 79,90, 2 meses depois, menos as que já eram do mês anterior).
+      const codes = Object.keys(Gc), nB = (mm) => M.inst.filter((i) => i.tipo === 'BRISANET' && i.m === mm).length, brisDelta = nB(addM(m, -2)) * 329.9 - nB(addM(m, -3)) * 250;
+      r.grupoAguardando = [];
+      codes.forEach((c, k) => {
+        const tot = (x) => cumDia(Gc[c][x], 31), hist = comp.filter((x) => Gc[c][x] && tot(x) > 0).slice(-3), typ = hist.length ? avg(hist.map(tot)) : 0, pago = cumDia(Gc[c][m], dia);
+        if (!typ) { gexp += pago; return; }
+        if (pago >= 0.5 * typ) gexp += pago; else { gexp += Math.max(0, hist.length && c === String((M.cfg.grupoBrisanet || [])[0]) ? typ + brisDelta : typ); r.grupoAguardando.push(c); }
+      });
     } else { fng = fr; ngm = acum; }
     if (!(fng > 0.02)) return r;
     const base = avg(compG.slice(-2).map((x) => M.ext[x].total - (temGrupo ? gt(x) : 0)));
