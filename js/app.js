@@ -100,8 +100,8 @@
       k.rows && k.rows.length ? h('div', { class: 'kpi-rows' }, k.rows.map(([a, b]) => h('div', null, h('span', { text: a }), h('b', { text: b })))) : null,
       k.spark ? C.spark(k.spark, { w: 220, h: 36, color: k.t === 'ruim' ? PAL.laranja : PAL.violeta }) : null);
   }
-  function kpiGrid(S, items, title) {
-    if (A.parcial && selParcial()) items.forEach((k) => { if (!k.parcial && k.tag === mesAbrev(mesFechado().m)) k.d = (k.d ? k.d + ' · ' : '') + `${mesAbrev(A.parcial.m)}: ainda não lançado`; });
+  function kpiGrid(S, items, title, semAviso) {
+    if (!semAviso && A.parcial && selParcial()) items.forEach((k) => { if (!k.parcial && k.tag === mesAbrev(mesFechado().m)) k.d = (k.d ? k.d + ' · ' : '') + `${mesAbrev(A.parcial.m)}: ainda não lançado`; });
     const g = h('div', { class: 'kpis' }, items.map(kpiCard)); g.style.setProperty('--cols', items.length <= 6 ? items.length : Math.ceil(items.length / 2));
     S.rs.items.push({ type: 'kpis', title, items: items.map((k) => ({ l: k.l, v: k.v + (k.un ? ' ' + k.un : ''), s: semSeta([[k.delta && k.delta.txt, k.delta && k.delta.rot].filter(Boolean).join(' '), corte(k.d || k.s || '', 62) || (k.rows && k.rows[0] ? k.rows[0].join(': ') : '')].filter(Boolean).join(' · ')), t: k.delta ? k.delta.t : k.t, spark: k.spark })) });
     return g;
@@ -384,19 +384,37 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
   function secRitmo() {
     const S = section('ritmo', 'Ritmo de arrecadação', 'Como a arrecadação se distribui pelos dias do mês e para onde o mês em andamento caminha.');
     const r = A.ritmo, v = M.vigente, rows = linhas();
-    if (v) {
-      S.sec.append(kpiGrid(S, [
-        { l: `Arrecadado em ${mesAbrev(v.m)}`, v: F.brl(v.arr), tag: `até ${diaMes(v.ate)}`, parcial: true, delta: dRel(v.arr, v.antAteDia, 1, `vs ${mesAbrev(v.ant)} até o dia ${v.dia}`), rows: [['Boleto + transferência', F.brl(v.boleto)], ['Cartão', F.brl(v.cartao)]] },
-        { l: 'Projeção de fechamento', v: (M._projV ? M._projV.pad : v.projecao) ? F.brl(M._projV ? M._projV.pad : v.projecao) : '-', tag: mesAbrev(v.m), parcial: true, delta: (M._projV ? M._projV.pad : v.projecao) && v.antTotal ? dRel(M._projV ? M._projV.pad : v.projecao, v.antTotal, 1, `vs ${mesAbrev(v.ant)} fechado`) : null, d: v.fracao ? `Até o dia ${v.dia} costuma entrar ${F.pct(v.fracao)} do mês` : '' },
-        { l: `${mesAbrev(v.ant)} fechado`, v: v.antTotal ? F.brl(v.antTotal) : '-', d: v.antAteDia != null ? `${F.brl(v.antAteDia)} até o dia ${v.dia}` : '' },
-      ]));
-      const cum = (po, upto) => { const o = []; let a = 0; for (let d = 1; d <= 31; d++) { a += po[d] || 0; o.push(d <= upto ? a : null); } return o; };
-      const cn = cum(v.porDia, v.dia), ca = v.antPorDia ? cum(v.antPorDia, 31) : [], nd = v.diasMes;
-      const pv = M._projV, tr = pv && pv.pad ? FM.trajetoria(v, pv.pad) : [], trm = Object.fromEntries(tr.map((q) => [q.d, q.v]));
+    const mesesR = Object.keys(M.ext || {}).sort(), padR = mesesR.includes(mesCardEf()) ? mesCardEf() : v ? v.m : mesesR[mesesR.length - 1];
+    /* bloco do mês escolhido: cards + gráfico acumulado x mês anterior (+ projeção no mês corrente); o relatório usa o mês padrão */
+    const blocoRitmo = (S2, m) => {
+      const e = M.ext[m], ant = U.addM(m, -1), ea = M.ext[ant], vg = v && v.m === m ? v : null, nd = U.daysIn(m);
+      const dia = vg ? vg.dia : Math.max(...Object.keys(e.porDia).map(Number)), cum = (po, upto) => { const o = []; let acc = 0; for (let d = 1; d <= 31; d++) { acc += (po && po[d]) || 0; o.push(d <= upto ? acc : null); } return o; };
+      const cn = cum(e.porDia, dia), ca = ea ? cum(ea.porDia, 31) : [], antAte = ea ? ca[dia - 1] : null, antTotal = ea ? ea.total : null, tot = cn[dia - 1], emAnd2 = !!vg && vg.parcial;
+      const pv = emAnd2 ? M._projV : null, proj = pv && pv.pad ? pv.pad : vg && vg.projecao;
+      const itens = [];
+      if (emAnd2) {
+        itens.push({ l: `Arrecadado em ${mesAbrev(m)}`, v: F.brl(tot), tag: `até ${diaMes(vg.ate)}`, parcial: true, delta: dRel(tot, antAte, 1, `vs ${mesAbrev(ant)} até o dia ${dia}`), rows: [['Boleto + transferência', F.brl(e.boleto)], ['Cartão', F.brl(e.cartao)]] });
+        itens.push({ l: 'Projeção de fechamento', v: proj ? F.brl(proj) : '-', tag: mesAbrev(m), parcial: true, delta: proj && antTotal ? dRel(proj, antTotal, 1, `vs ${mesAbrev(ant)} fechado`) : null, d: vg.fracao ? `Até o dia ${dia} costuma entrar ${F.pct(vg.fracao)} do mês` : '' });
+      } else {
+        itens.push({ l: `Arrecadado em ${mesAbrev(m)}`, v: F.brl(tot), tag: mesAbrev(m), delta: antTotal ? dRel(tot, antTotal, 1, `vs ${mesAbrev(ant)} fechado`) : null, rows: [['Boleto + transferência', F.brl(e.boleto)], ['Cartão', F.brl(e.cartao)]] });
+        const q = (() => { try { return FM.projecaoMes(M, m, 16); } catch (x) { return null; } })();
+        itens.push({ l: 'Projeção feita no dia 16', v: q ? F.brl(q.pad) : '-', tag: mesAbrev(m), d: q ? `Erro de ${F.pctS((q.pad - tot) / tot)} contra o fechamento (${F.brl(tot)})` : 'Sem histórico suficiente para projetar' });
+      }
+      itens.push({ l: `${mesAbrev(ant)} fechado`, v: antTotal ? F.brl(antTotal) : '-', d: antAte != null ? `${F.brl(antAte)} até o dia ${dia}` : '' });
+      const tr = emAnd2 && pv && pv.pad ? FM.trajetoria(vg, pv.pad) : [], trm = Object.fromEntries(tr.map((q) => [q.d, q.v]));
       const dias = []; for (let d = 1; d <= nd; d++) dias.push({ x: String(d), nov: cn[d - 1], ant: ca[d - 1] != null ? ca[d - 1] : null, proj: trm[d] != null ? trm[d] : null });
-      S.sec.append(grade(chartCard(S, `${F.mes(v.m)} acumulado x ${F.mes(v.ant)}`, (el) => C.line(el, { rows: dias, zero: true, series: [{ key: 'ant', label: F.mes(v.ant), color: PAL.violetaClaro, area: true }, { key: 'nov', label: F.mes(v.m), color: PAL.laranja }].concat(tr.length ? [{ key: 'proj', label: `Projeção de ${F.mes(v.m)}`, color: PAL.grafite, dash: '5 4' }] : []), fmt: F.brlC, fmtTip: F.brl, xfmt: (x) => x, label: 'Arrecadação acumulada no mês em andamento, no mês anterior e a projeção' }), { legend: [[F.mes(v.ant), PAL.violetaClaro], [F.mes(v.m), PAL.laranja]].concat(tr.length ? [[`Projeção de ${F.mes(v.m)}`, PAL.grafite]] : []), nota: 'Acumulado do extrato, dia a dia. A linha tracejada segue a curva média de entrada do mês e termina na projeção de fechamento.' }),
-        chartCard(S, 'Quanto da arrecadação entra até cada dia (média dos meses)', (el) => C.line(el, { rows: r.curva.map((x, i) => ({ x: String(i + 1), v: x })), zero: true, series: [{ key: 'v', label: '% acumulado', color: PAL.violeta, area: true }], fmt: (x) => F.pct(x), fmtTip: F.pct, xfmt: (x) => x, labels: false, label: 'Percentual acumulado da arrecadação por dia do mês' }), { nota: 'Média dos meses completos, pelas datas de pagamento.' })));
-    } else S.sec.append(note(S, `Sem mês em andamento no extrato. O último mês da base (${F.mes(r.lastPayM)}) está completo.`));
+      const el = h('div');
+      el.append(kpiGrid(S2, itens, `Ritmo de ${F.mes(m)}`, true));
+      el.append(grade(chartCard(S2, `${F.mes(m)} acumulado x ${F.mes(ant)}`, (box) => C.line(box, { rows: dias, zero: true, series: [{ key: 'ant', label: F.mes(ant), color: PAL.violetaClaro, area: true }, { key: 'nov', label: F.mes(m), color: PAL.laranja }].concat(tr.length ? [{ key: 'proj', label: `Projeção de ${F.mes(m)}`, color: PAL.grafite, dash: '5 4' }] : []), fmt: F.brlC, fmtTip: F.brl, xfmt: (x) => x, label: `Arrecadação acumulada em ${F.mes(m)} e em ${F.mes(ant)}` }), { legend: [[F.mes(ant), PAL.violetaClaro], [F.mes(m), PAL.laranja]].concat(tr.length ? [[`Projeção de ${F.mes(m)}`, PAL.grafite]] : []), nota: 'Acumulado do extrato, dia a dia.' + (tr.length ? ' A linha tracejada segue a curva média de entrada do mês e termina na projeção de fechamento.' : '') }),
+        chartCard(S2, 'Quanto da arrecadação entra até cada dia (média dos meses)', (box) => C.line(box, { rows: r.curva.map((x, i) => ({ x: String(i + 1), v: x })), zero: true, series: [{ key: 'v', label: '% acumulado', color: PAL.violeta, area: true }], fmt: (x) => F.pct(x), fmtTip: F.pct, xfmt: (x) => x, labels: false, label: 'Percentual acumulado da arrecadação por dia do mês' }), { nota: 'Média dos meses completos, pelas datas de pagamento.' })));
+      return el;
+    };
+    if (mesesR.length) {
+      const sel = h('select', { class: 'sel-mes', 'aria-label': 'Mês do ritmo' }, mesesR.slice().reverse().map((m) => { const o = h('option', { value: m, text: F.mes(m) + (v && v.m === m && v.parcial ? ' (em andamento)' : '') }); if (m === padR) o.selected = true; return o; }));
+      let atual = blocoRitmo(S, padR); const caixa = h('div', null, atual);
+      sel.addEventListener('change', () => { const S2 = { rs: { items: [] }, pending: [] }, novo = blocoRitmo(S2, sel.value); atual.replaceWith(novo); atual = novo; S2.pending.forEach((f) => f()); });
+      S.sec.append(h('div', { class: 'tab-sel' }, h('label', { class: 'sel-l' }, h('span', { text: 'Mês: ' }), sel), caixa));
+    } else S.sec.append(note(S, 'Sem dados de extrato para o ritmo.'));
     S.sec.append(grade(
       chartCard(S, 'Valor médio recebido por dia da semana', (el) => C.bars(el, { rows: r.semana.map((x) => ({ ...x, x: x.dia })), series: [{ key: 'media', label: 'Média por dia', color: PAL.laranja }], fmt: F.brlC, fmtTip: F.brl, xfmt: (x) => x, label: 'Valor médio recebido por dia da semana' }), { nota: 'Média dos dias, nos meses completos.' }),
       chartCard(S, 'Arrecadação por dia útil', (el) => C.bars(el, { rows, series: [{ key: 'arrDiaUtil', label: 'Arrecadação por dia útil', color: PAL.violeta }], fmt: F.brlC, fmtTip: F.brl, label: 'Arrecadação por dia útil em cada mês' }), { nota: 'Arrecadação do mês (extrato) dividida pelos dias úteis, sem fins de semana e feriados.' })));
