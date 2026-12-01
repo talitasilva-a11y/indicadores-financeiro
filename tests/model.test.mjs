@@ -69,15 +69,15 @@ test('sem pico: mês normal não gera alerta', () => {
   assert.equal(analyze(build(bruto({ canc }), cfg), '2026-01', '2026-04').picoCanc.length, 0);
 });
 
-test('cobrança: prazos por coorte, só médias e clientes sem código fora das taxas', () => {
+test('cobrança: prazos por coorte, só médias e clientes sem código contam como sem pagamento', () => {
   const linha = (entrada, canal, ok, dias, ate = '2026-11-30') => ({ tipo: 'PF', entrada, atraso_entrada: 10, valor: 100, canal, contato: canal ? entrada : '', n_voz: 1, n_chat: 0, dias_lista: 1, codigo_ok: ok,
     pagou: dias == null ? '' : entrada.replace(/..$/, (d) => String(+d + dias).padStart(2, '0')), valor_pago: 100, dias_entrada: dias == null ? '' : dias, dias_contato: dias == null ? '' : dias, canal_pagou: dias == null ? '' : 'voz', observado_ate: ate });
   const c = analisaCobranca([linha('2026-11-10', 'voz', 1, 1), linha('2026-11-10', 'voz', 1, 3), linha('2026-11-10', 'voz', 1, null), linha('2026-11-10', 'voz', 0, null), linha('2026-11-29', 'voz', 1, null)]);
   assert.equal(c.contatados.n, 5); assert.equal(c.contatados.comCod, 4); assert.equal(c.contatados.pagos, 2);
   assert.equal(c.contatados.mediaDias, 2, 'média simples de 1 e 3 dias');
-  assert.equal(c.contatados.c3.n, 3, 'quem entrou em 29/11 ainda não tem 3 dias de acompanhamento');
+  assert.equal(c.contatados.c3.n, 4, 'quem entrou em 29/11 ainda não tem 3 dias de acompanhamento; o cliente sem código conta como sem pagamento');
   assert.equal(c.contatados.c3.pagos, 2);
-  assert.equal(c.semCod, 1);
+  assert.equal(c.semCod, 1); assert.equal(c.contatados.pct, 0.4, '2 pagaram de 5 clientes (inclui o sem código)'); assert.equal(c.contatados.pctCod, 0.5, '2 de 4 com código');
   assert.equal(JSON.stringify(c).includes('mediana'), false);
 });
 

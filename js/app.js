@@ -479,19 +479,22 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
 
   function secCobranca() {
     const c = M.cob;
-    const S = section('cobranca', 'Cobrança: quanto tempo o cliente leva para pagar', c ? `Clientes da lista de inadimplentes de ${F.data(c.inicio)} em diante, cruzados com a ARRECADAÇÃO DETALHADA (pagamentos até ${F.data(c.ate)}). Todas as médias são médias simples. PF e PJ têm os mesmos indicadores.` : 'Sem dados de cobrança.'); S.pending = [];
+    const S = section('cobranca', 'Cobrança: quanto tempo o cliente leva para pagar', c ? `Clientes da lista de inadimplentes de ${F.data(c.inicio)} em diante, cruzados com a ARRECADAÇÃO DETALHADA (pagamentos até ${F.data(c.ate)}). Todas as médias são médias simples. PF e PJ têm os mesmos indicadores. As taxas usam todos os clientes da lista.` : 'Sem dados de cobrança.'); S.pending = [];
     if (!c) { S.sec.append(note(S, 'Preencha as abas INADIMPLÊNCIA DETALHADA, DISCADOR VOZ e DISCADOR CHAT (com a coluna Data) e atualize os dados.')); return S; }
     S.sec.append(sub('Pessoa física (PF)'));
     cobBloco(S, c, c.PF, 'PF');
     if (c.PJ) { S.sec.append(sub('Pessoa jurídica (PJ)')); cobBloco(S, c, c.PJ, 'PJ'); cobPJBase(S, c); }
     cobRecup(S, c);
+    const sc = c.semCodigo;
+    if (sc) S.sec.append(tableCard(S, 'Clientes da lista sem código identificado', [{ h: 'Grupo', f: (r) => r.k }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Valor em aberto', n: 1, f: (r) => F.brl(r.v) }, { h: '% do valor da lista', n: 1, f: (r) => F.pct(r.v / (sc.valorTotalLista || 1)) }], [{ k: 'Pessoa física', n: sc.pf, v: sc.valorPf }, { k: 'PJ', n: sc.pj, v: sc.valorPj }], { max: 4,
+      nota: `${F.n(sc.n)} de ${F.n(c.total)} clientes da lista não têm código: o nome deles não aparece em nenhum pagamento de 2026 nem no discador. Atraso médio de ${F.n(Math.round(sc.atrasoMedio || 0))} dias (${F.n(sc.acima180)} acima de 180 dias; ${F.n(sc.ate60)} com até 60 dias) e ${F.n(sc.cobrados)} cobrados. São dívidas antigas de quem não pagou nada no ano, por isso entram nas taxas como "sem pagamento encontrado". Se algum deles pagou com outro nome na ARRECADAÇÃO DETALHADA, o cruzamento por nome não enxerga: conferir esses casos na planilha.` }));
     S.sec.append(text(S, [
       'Como ler: o cliente entra na lista de inadimplentes, é cobrado por voz e/ou chat e, quando aparece um pagamento dele na ARRECADAÇÃO DETALHADA, conta o tempo desde a primeira cobrança. Quem não aparece pagando ainda não pagou até a data de corte.',
       'A data do pagamento é a do crédito no extrato. Quem paga num dia pode ser creditado no seguinte, então o prazo de 0 a 3 dias pode incluir pagamentos feitos antes da cobrança.',
       'Quem recebeu voz e chat é, em geral, quem não pagou depois da primeira ligação: a comparação entre canais descreve os grupos, não mede o efeito de cada canal.',
       `PJ é cobrado manualmente e entra no discador em ${F.data(cfg.discadorPJdesde || '2026-12-01')}. A foto de antes do discador está guardada em data/baseline-pj.js para comparar depois. Os PF sem cobrança entraram na lista em 13/11 (dívidas antigas), antes de o discador começar.`,
       'Grupos com poucos clientes (menos de 20 acompanhados no prazo) aparecem como "amostra pequena": 3 de 3 é 100%, mas não diz nada ainda.',
-      `${F.n(c.semCod)} de ${F.n(c.total)} clientes não têm código identificável e ficam fora das taxas. O nome do cliente nunca é publicado nesta página: a aba de cobrança é anônima.`,
+      `${F.n(c.semCod)} de ${F.n(c.total)} clientes não têm código identificável (nenhum pagamento deles em 2026) e entram nas taxas como "sem pagamento encontrado". O nome do cliente nunca é publicado nesta página: a aba de cobrança é anônima.`,
     ], 'Leitura e cuidados', { recolhido: true }));
     return S;
   }
@@ -502,7 +505,7 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
     const ct = B.contatados, sm = B.semContato, g0 = B.pf, tpl = tp === 'PF' ? 'PF' : 'PJ', manual = tp === 'PJ' && !ct.n;
     const kp = [
       { l: `Clientes ${tpl} na lista`, v: F.n(g0.n), s: manual ? `${F.n(g0.comCod)} com código · cobrança manual (sem discador)` : `${F.n(ct.n)} cobrados por voz/chat · ${F.n(sm.n)} sem cobrança` },
-      { l: `${tpl}: já pagaram`, v: F.pct(g0.pct), s: `${F.n(g0.pagos)} de ${F.n(g0.comCod)} com código${g0.mediaDias == null ? '' : ' · média ' + F.n1(g0.mediaDias) + ' dias'}` },
+      { l: `${tpl}: já pagaram`, v: F.pct(g0.pct), s: `${F.n(g0.pagos)} de ${F.n(g0.n)} clientes${g0.mediaDias == null ? '' : ' · média ' + F.n1(g0.mediaDias) + ' dias'} · ${F.pct(g0.pctCod)} se contar só os ${F.n(g0.comCod)} com código` },
     ];
     const ref = manual ? g0 : ct;
     kp.push({ l: `${tpl}: pagaram em até 3 dias`, v: ref.c3.n < 20 && ref.c3.n ? 'amostra pequena' : F.pct(ref.c3.pct), s: `${F.n(ref.c3.pagos)} de ${F.n(ref.c3.n)} com 3 dias ou mais de acompanhamento` });
@@ -535,7 +538,7 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
     if (gr.length) graf.push(chartCard(S, `Quando o cliente paga: ${tpl} (7 dias ou mais de acompanhamento)`, (el) => C.bars(el, { rows: B.dist, series: gr.map((g) => ({ key: g.k, label: g.label, color: cores[g.k] })), fmt: F.pct, fmtTip: F.pct, xfmt: (x) => x, label: `Percentual de clientes ${tpl} por prazo até pagar` }),
       { legend: gr.map((g) => [g.label, cores[g.k]]), nota: omitidos.length ? `Grupos com menos de 20 clientes nesse recorte ficam fora do gráfico (amostra pequena): ${omitidos.map((g) => g.label).join(', ')}.` : 'Prazo contado desde a primeira cobrança (ou desde a entrada na lista, para quem não foi cobrado).' }));
     if (B.porDia.length) graf.push(chartCard(S, `Clientes ${tpl} por dia de entrada na lista: pagaram x ainda não`, (el) => C.bars(el, { rows: B.porDia.map((r) => ({ ...r, x: r.d })), stacked: true, series: [{ key: 'pagos', label: 'Já pagaram', color: PAL.violeta }, { key: 'naoPagos', label: 'Ainda não pagaram', color: PAL.laranja }], fmt: F.n, fmtTip: F.n, xfmt: dm, label: `Clientes ${tpl} por dia de entrada` }),
-      { legend: [['Já pagaram', PAL.violeta], ['Ainda não pagaram', PAL.laranja]], nota: 'Só clientes com código identificado. Quem entrou nos últimos dias ainda tem pouco tempo para pagar.' }));
+      { legend: [['Já pagaram', PAL.violeta], ['Ainda não pagaram', PAL.laranja]], nota: 'Todos os clientes da lista: quem não tem código (nenhum pagamento deles em 2026 na ARRECADAÇÃO DETALHADA) conta como "ainda não pagou". Quem entrou nos últimos dias ainda tem pouco tempo para pagar.' }));
     if (graf.length) S.sec.append(h('div', { class: 'grid2' }, ...graf));
 
     const linhas = B.canais.map((x) => ({ label: x.label, g: x })).concat(tp === 'PF' ? [{ label: 'PF sem cobrança', g: sm }] : [{ label: manual ? 'PJ (cobrança manual)' : 'PJ sem cobrança', g: manual ? g0 : sm }]).filter((r) => r.g.n);
@@ -555,7 +558,7 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
     const pc = (g) => (g && g.n >= 20 ? F.pct(g.pct) : g && g.n ? `amostra pequena (${F.n(g.pagos)}/${F.n(g.n)})` : '-'), ds = cfg.discadorPJdesde || '2026-12-01';
     const rows = [
       { m: 'Clientes PJ na lista', a: F.n(b0.n), d: d ? F.n(d.n) : '-' }, { m: 'Com código identificado', a: F.n(b0.comCodigo), d: d ? F.n(d.comCod) : '-' },
-      { m: 'Já pagaram (% dos com código)', a: `${F.n(b0.pagaram)} (${F.pct(b0.pct)})`, d: d ? `${F.n(d.pagos)} (${F.pct(d.pct)})` : '-' },
+      { m: 'Já pagaram (% de todos os clientes da lista)', a: `${F.n(b0.pagaram)} (${F.pct(b0.pct)})`, d: d ? `${F.n(d.pagos)} (${F.pct(d.pct)})` : '-' },
       { m: 'Média de dias até pagar', a: F.n1(b0.mediaDias), d: d && d.mediaDias != null ? F.n1(d.mediaDias) : '-' },
       { m: 'Pagaram em até 3 dias', a: pc(b0.c3), d: d ? pc(d.c3) : '-' }, { m: 'Pagaram em até 7 dias', a: pc(b0.c7), d: d ? pc(d.c7) : '-' },
     ];

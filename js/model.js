@@ -152,10 +152,10 @@
     const seg = (rows, base) => {
       const dk = base === 'contato' ? 'dCon' : 'dEnt', comCod = rows.filter((r) => r.ok), pagos = comCod.filter((r) => r.pagou && r[dk] != null);
       const coorte = (N) => { // só entram clientes com pelo menos N dias de acompanhamento
-        const el = comCod.filter((r) => r[base] && dd(r[base], ate) >= N), p = el.filter((r) => r.pagou && r[dk] != null && r[dk] <= N);
+        const el = rows.filter((r) => r[base] && dd(r[base], ate) >= N), p = el.filter((r) => r.pagou && r[dk] != null && r[dk] <= N);
         return { n: el.length, pagos: p.length, pct: div(p.length, el.length), media: avg(p.map((r) => r[dk])) };
       };
-      return { n: rows.length, comCod: comCod.length, semCod: rows.length - comCod.length, pagos: pagos.length, pct: div(pagos.length, comCod.length), valor: avg(rows.map((r) => r.valor)),
+      return { n: rows.length, comCod: comCod.length, semCod: rows.length - comCod.length, pagos: pagos.length, pct: div(pagos.length, rows.length), pctCod: div(pagos.length, comCod.length), valor: avg(rows.map((r) => r.valor)),
         mediaDias: avg(pagos.map((r) => r[dk])), mesmoDia: pagos.filter((r) => r[dk] === 0).length, c3: coorte(3), c7: coorte(7), c15: coorte(15), _rows: rows, _dk: dk, _base: base };
     };
     const pf = L.filter((r) => r.tipo === 'PF'), pj = L.filter((r) => r.tipo === 'PJ');
@@ -166,7 +166,7 @@
     // distribuição do prazo de pagamento: só clientes com pelo menos 7 dias de acompanhamento (senão os recentes distorcem)
     const BK = [['No mesmo dia', 0, 0], ['1 dia', 1, 1], ['2 a 3 dias', 2, 3], ['4 a 7 dias', 4, 7]];
     const grupos = [{ k: 'voz', label: 'Só voz', g: canais.find((c) => c.k === 'voz') }, { k: 'chat', label: 'Só chat', g: canais.find((c) => c.k === 'chat') }, { k: 'vozchat', label: 'Voz e chat', g: canais.find((c) => c.k === 'voz+chat') }, { k: 'sem', label: tp === 'PF' ? 'Sem cobrança (PF)' : 'Cobrança manual (PJ)', g: seg(sem, 'entrada') }].filter((x) => x.g && x.g.n > 0);
-    const el7 = (g) => g._rows.filter((r) => r.ok && r[g._base] && dd(r[g._base], ate) >= 7);
+    const el7 = (g) => g._rows.filter((r) => r[g._base] && dd(r[g._base], ate) >= 7);
     const dist = BK.concat([['Não pagou em até 7 dias', -1, -1]]).map(([x, a, b]) => {
       const o = { x };
       for (const gr of grupos) {
@@ -184,7 +184,7 @@
       return { k, label, n: rr.length, pct: div(rr.length, pagosPF.length), media: avg(rr.map((r) => (r.dCon != null ? r.dCon : r.dEnt)).filter((x) => x != null)) };
     }).filter((r) => r.n > 0);
     const dias = [...new Set(pf.map((r) => r.entrada))].sort();
-    const porDia = dias.map((d) => { const rr = pf.filter((r) => r.entrada === d), g = seg(rr, 'entrada'); return { d, n: g.n, comCod: g.comCod, pagos: g.pagos, naoPagos: g.comCod - g.pagos, pct: g.pct, pct3: dd(d, ate) >= 3 ? g.c3.pct : null, media: g.mediaDias }; });
+    const porDia = dias.map((d) => { const rr = pf.filter((r) => r.entrada === d), g = seg(rr, 'entrada'); return { d, n: g.n, comCod: g.comCod, pagos: g.pagos, naoPagos: g.n - g.pagos, pct: g.pct, pct3: dd(d, ate) >= 3 ? g.c3.pct : null, media: g.mediaDias }; });
     // PF que nunca foram cobrados: quem são e por que (já no SPC, já cancelados, ou nenhuma das duas marcas)
     let semDet = null;
     if (sem.length) {
@@ -211,9 +211,12 @@
         out[tp] = { n: rr.length, pagos: pagos.length, valor: sum(rr, (r) => r.valor), pago: sum(pagos, (r) => Math.min(r.valorPago, r.valor || r.valorPago)), dias: dias.length };
         out[tp].pct = div(out[tp].pago, out[tp].valor);
       } return out; }) : [];
-    const out = { ...bPF, ate, inicio: L.map((r) => r.entrada).sort()[0], total: L.length, semCod: L.filter((r) => !r.ok).length, pj: seg(pj, 'entrada'), PF: bPF, PJ: bPJ, recup };
+    // quem não tem código: nenhum pagamento em 2026 com esse nome; entram nas taxas como "sem pagamento encontrado"
+    const sc = L.filter((r) => !r.ok), scAt = (a) => a.map((r) => r.atraso).filter((x) => x != null);
+    const semCodigo = sc.length ? { n: sc.length, pf: sc.filter((r) => r.tipo === 'PF').length, pj: sc.filter((r) => r.tipo === 'PJ').length, valor: sum(sc, (r) => r.valor), valorPf: sum(sc.filter((r) => r.tipo === 'PF'), (r) => r.valor), valorPj: sum(sc.filter((r) => r.tipo === 'PJ'), (r) => r.valor), atrasoMedio: avg(scAt(sc)), acima180: sc.filter((r) => r.atraso > 180).length, ate60: sc.filter((r) => r.atraso != null && r.atraso <= 60).length, cobrados: sc.filter((r) => r.canal).length, valorTotalLista: sum(L, (r) => r.valor), nTotal: L.length } : null;
+    const out = { ...bPF, semCodigo, ate, inicio: L.map((r) => r.entrada).sort()[0], total: L.length, semCod: L.filter((r) => !r.ok).length, pj: seg(pj, 'entrada'), PF: bPF, PJ: bPJ, recup };
     if (Q) {
-      if (out.semCod) Q.push({ nivel: 'info', texto: `Cobrança: ${out.semCod} de ${out.total} clientes da lista de inadimplentes não têm código identificável (nome não bate com a VOZ nem com a ARRECADAÇÃO DETALHADA) e ficam fora das taxas de pagamento.` });
+      if (out.semCod) Q.push({ nivel: 'info', texto: `Cobrança: ${out.semCod} de ${out.total} clientes da lista de inadimplentes não têm código identificável (o nome não aparece na VOZ nem na ARRECADAÇÃO DETALHADA, ou seja, não há pagamento deles em 2026) e entram nas taxas como 'sem pagamento encontrado'.` });
       Q.push({ nivel: 'info', texto: `Cobrança: pagamentos observados até ${F.data(ate)}; quem entrou na lista há poucos dias ainda não teve tempo de pagar (por isso as taxas por prazo usam só clientes com acompanhamento completo).` });
     }
     return out;
