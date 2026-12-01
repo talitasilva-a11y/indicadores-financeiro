@@ -113,6 +113,10 @@
     S.rs.items.push({ type: 'bullets', title: title || 'Pontos de atenção', lines: items.map((a) => `${{ alta: 'Alta', media: 'Média', baixa: 'Baixa' }[a.nivel]}: ${a.t ? a.t + ' - ' : ''}${corte(a.s, 200)}`) });
     return g;
   }
+  const nomeMes = (m) => { const t = F.mesL(m).split(' de ')[0]; return t.charAt(0).toUpperCase() + t.slice(1); };
+  const dataBR = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  /* mês corrente: o mês do último dia do extrato, em andamento enquanto o extrato não fecha o mês (ou o fechamento da inadimplência não foi lançado) */
+  const textoMesCorrente = () => { const v = M.vigente; if (!v || !v.parcial) return `Hoje é ${dataBR(M.hoje)}. Nenhum mês em andamento: todos os meses do extrato estão fechados.`; const atr = v.atrasoDias; return `Hoje é ${dataBR(M.hoje)}. Mês em andamento: ${F.mes(v.m)}, com o extrato até ${diaMes(v.ate)}${atr >= 2 ? ` (${atr} dias de atraso)` : ''}${v.aguardaFech ? '; o extrato já cobre o mês todo, mas o fechamento da inadimplência (RESUMO_ANUAL) ainda não foi lançado' : ''}.`; };
   const mesTxt = (m) => F.mes(m) + (M.parcial === m ? ' (em andamento)' : '');
   const mesFechado = () => A.serie[A.n - 1];
   /* mês em andamento: devolve a linha parcial se ela tem o indicador (senão o card fica no último mês fechado) */
@@ -154,8 +158,9 @@
 
     const al = A.atencao.filter((a) => a.nivel !== 'baixo').slice(0, 3).map((a) => ({ nivel: NIVEL[a.nivel] || 'baixa', t: '', s: a.texto }));
     if (A.picoCanc.length) { const p = A.picoCanc[0]; al.unshift({ nivel: 'alta', t: `Cancelamentos em ${F.mes(p.m)}`, s: `${F.n(p.n)} placas, ${F.n1(p.mult)}× a média (${F.n(Math.round(p.media))}). ${p.concentrado ? `${F.pct(p.top1)} de um só cliente.` : 'Espalhado entre vários clientes.'}` }); }
-    if (vig && projPad) al.push({ nivel: 'baixa', t: `Novembro até ${diaMes(vig.ate)}`, s: `${F.brl(vig.arr)} arrecadados (${F.pctS(vig.vsAnt)} vs ${mesAbrev(vig.ant)} no mesmo ponto). Projeção de fechamento: ${F.brl(projPad)}.` });
-    if (al.length) S.sec.append(alertas(S, al.slice(0, 5)));
+    if (vig && projPad) al.push({ nivel: 'baixa', t: `${nomeMes(vig.m)} até ${diaMes(vig.ate)}`, s: `${F.brl(vig.arr)} arrecadados (${F.pctS(vig.vsAnt)} vs ${mesAbrev(vig.ant)} no mesmo ponto). Projeção de fechamento: ${F.brl(projPad)}.` });
+    if (vig && vig.parcial) al.unshift({ nivel: 'baixa', t: 'Mês corrente', s: textoMesCorrente() });
+    if (al.length) S.sec.append(alertas(S, al.slice(0, 6)));
 
     if (proj && proj.ritmo) {
       const linhasP = [];
@@ -650,7 +655,7 @@ const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
     if (primeiraVez) { const hsh = (location.hash || '').slice(1); if (PAGINAS.some((p) => p.id === hsh)) paginaAtual = hsh; primeiraVez = false; }
     ativaPagina(paginaAtual, true);
     window.__REPORT__ = { R, A, M, de, ate, cfg, paginas: PAGINAS };
-    $('#periodo-texto').textContent = `${F.per(A.ms)}`;
+    $('#periodo-texto').textContent = `${F.per(A.ms)}${M.vigente && M.vigente.parcial ? ` · ${F.mes(M.vigente.m)} em andamento` : ''}`;
     $('#rodape-dados').textContent = rodapeTexto();
   }
 

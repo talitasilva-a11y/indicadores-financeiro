@@ -247,6 +247,9 @@
       const f = fin[m];
       f.inadInicial = num(r.inadimplenciatotal); f.recuperado = num(r.reducao);
     }
+    // meses que já têm o fechamento da inadimplência (RESUMO_ANUAL): sem ele, o mês recém-terminado ainda é tratado como em andamento
+    const fechadoResumo = new Set(rows('RESUMO_ANUAL').filter((r) => num(r.inadimplenciatotal) != null).map((r) => ym(ymd(r.data))));
+    const d2 = (n) => String(n).padStart(2, '0'), agora = new Date(), hoje = cfg.hoje || `${agora.getFullYear()}-${d2(agora.getMonth() + 1)}-${d2(agora.getDate())}`;
     let months = Object.keys(fin).sort();
 
     // ----- EXTRATO: arrecadação total oficial (soma dos dias do mês: boleto + transferência e cartão) -----
@@ -262,18 +265,21 @@
     let vigente = null;
     if (extratoUlt) {
       const mv = ym(extratoUlt), ult = +extratoUlt.slice(8, 10), e = ext[mv];
-      if (e && (!months.includes(mv) || ult < daysIn(mv))) {
+      // mês corrente = mês do último dia do extrato. Segue "em andamento" se o extrato não chegou ao último dia, ou se chegou mas o
+      // fechamento da inadimplência (RESUMO_ANUAL) ainda não foi lançado e estamos até 10 dias depois do fim do mês.
+      const fimMesISO = `${mv}-${d2(daysIn(mv))}`, aguardaFech = ult >= daysIn(mv) && !fechadoResumo.has(mv) && hoje > fimMesISO && hoje <= new Date(Date.parse(fimMesISO) + 10 * 864e5).toISOString().slice(0, 10);
+      if (e && (!months.includes(mv) || ult < daysIn(mv) || aguardaFech)) {
         const completos = Object.keys(ext).filter((m) => m < mv && ext[m].dias >= daysIn(m));
         const curva = []; for (let d = 1; d <= 31; d++) curva.push(avg(completos.map((m) => { let a = 0; for (let k = 1; k <= d; k++) a += ext[m].porDia[k] || 0; return ext[m].total ? a / ext[m].total : 0; })));
         const frac = completos.length ? curva[ult - 1] : null, proj = frac > 0.05 ? e.total / frac : null, ant = addM(mv, -1), ea = ext[ant];
         let antAte = null; if (ea) { antAte = 0; for (let k = 1; k <= ult; k++) antAte += ea.porDia[k] || 0; }
-        vigente = { m: mv, ate: extratoUlt, dia: ult, diasMes: daysIn(mv), arr: e.total, boleto: e.boleto, cartao: e.cartao, fracao: frac, projecao: proj, ant, antTotal: ea ? ea.total : null, antAteDia: antAte,
+        vigente = { aguardaFech, hoje, atrasoDias: Math.max(0, Math.round((Date.parse(hoje) - Date.parse(extratoUlt)) / 864e5)), m: mv, ate: extratoUlt, dia: ult, diasMes: daysIn(mv), arr: e.total, boleto: e.boleto, cartao: e.cartao, fracao: frac, projecao: proj, ant, antTotal: ea ? ea.total : null, antAteDia: antAte,
           vsAnt: div(e.total - antAte, antAte), projVsAnt: ea ? div(proj - ea.total, ea.total) : null, porDia: e.porDia, antPorDia: ea ? ea.porDia : null, curva };
       }
     }
     // o mês em andamento (extrato até antes do último dia) NÃO entra nos meses fechados: aparece só como "mês vigente"
     if (vigente) {
-      vigente.parcial = vigente.dia < vigente.diasMes; vigente.fat = fin[vigente.m] ? fin[vigente.m].fat : null;
+      vigente.parcial = vigente.dia < vigente.diasMes || vigente.aguardaFech; vigente.fat = fin[vigente.m] ? fin[vigente.m].fat : null;
       if (vigente.parcial && fin[vigente.m]) { vigente.finRow = fin[vigente.m]; delete fin[vigente.m]; months = months.filter((m) => m !== vigente.m); }
     }
     for (const m of months) {
@@ -488,7 +494,7 @@
     const detByM = {}; for (const p of pay) detByM[p.m] = (detByM[p.m] || 0) + p.v;
     const conf = months.map((m) => ({ m, oficial: fin[m].arr, detalhado: detByM[m] || 0, dif: (detByM[m] || 0) - fin[m].arr }));
 
-    return { ext, cfg, inicio, hol, months, fin, rec, ass, tick, pay, canc, inst, ret, desc, equip, spc, just, pjc, svaByM, fimMes, cont, zeros, payByCod, tagsOf,
+    return { hoje, ext, cfg, inicio, hol, months, fin, rec, ass, tick, pay, canc, inst, ret, desc, equip, spc, just, pjc, svaByM, fimMes, cont, zeros, payByCod, tagsOf,
       ritmo: { byDayM, curva, completos, lastPayM, lastPartial, maxDay, projecao }, conf, quality: Q, nAtraso, grupoCods, svaCods, cidLabel, avisos, mesesSemEquip, extratoUlt, vigente, parcial: vigente && vigente.parcial ? vigente.m : null, grupoMes, cob: analisaCobranca(raw.COBRANCA, Q, cfg) };
   }
 

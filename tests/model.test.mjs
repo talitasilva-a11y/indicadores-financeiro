@@ -156,3 +156,19 @@ test('projeção: se o Grupo ainda não pagou, usa o valor típico em vez de zer
   assert.deepEqual(p.grupoAguardando, ['154']);
   assert.ok(p.padrao > 1250, 'a projeção não perde o Grupo');
 });
+
+test('mês corrente: extrato completo sem fechamento segue em andamento até 10 dias depois; com fechamento ou depois do prazo, fecha', () => {
+  const montar = (extra) => {
+    const b = bruto(); b.FINANCEIRO[b.FINANCEIRO.length - 1] = { data: mes(5), faturamento: 1000, arrecadacao: 31 * 29, inadimplencia: 10 };
+    b.EXTRATO = b.EXTRATO.filter((r) => !r.data.startsWith('2026-05')).concat(dias('2026-05', 31).map((d) => ({ data: d, boleto: 28, cartao: 1, total: 29 })));
+    if (extra) b.RESUMO_ANUAL = [{ data: mes(5), inadimplencia_total: 100, reducao: 20 }];
+    return b;
+  };
+  const a = build(montar(false), { ...cfg, hoje: '2026-06-01' });
+  assert.ok(a.vigente && a.vigente.parcial && a.vigente.aguardaFech, 'dia 1/6: maio ainda em andamento (sem fechamento)');
+  assert.equal(a.parcial, '2026-05'); assert.equal(a.hoje, '2026-06-01');
+  assert.equal(build(montar(false), { ...cfg, hoje: '2026-06-20' }).vigente, null, 'passou do prazo: fecha');
+  assert.equal(build(montar(true), { ...cfg, hoje: '2026-06-01' }).vigente, null, 'com RESUMO_ANUAL lançado: fecha');
+  const b = build(bruto(), { ...cfg, hoje: '2026-06-01' });
+  assert.ok(b.vigente.parcial && !b.vigente.aguardaFech && b.vigente.atrasoDias === 22, 'extrato até 10/5: em andamento e 22 dias de atraso');
+});
