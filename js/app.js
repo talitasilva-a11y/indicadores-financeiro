@@ -101,6 +101,7 @@
       k.spark ? C.spark(k.spark, { w: 220, h: 36, color: k.t === 'ruim' ? PAL.laranja : PAL.violeta }) : null);
   }
   function kpiGrid(S, items, title) {
+    if (A.parcial && selParcial()) items.forEach((k) => { if (!k.parcial && k.tag === mesAbrev(mesFechado().m)) k.d = (k.d ? k.d + ' · ' : '') + `${mesAbrev(A.parcial.m)}: ainda não lançado`; });
     const g = h('div', { class: 'kpis' }, items.map(kpiCard)); g.style.setProperty('--cols', items.length <= 6 ? items.length : Math.ceil(items.length / 2));
     S.rs.items.push({ type: 'kpis', title, items: items.map((k) => ({ l: k.l, v: k.v + (k.un ? ' ' + k.un : ''), s: semSeta([[k.delta && k.delta.txt, k.delta && k.delta.rot].filter(Boolean).join(' '), corte(k.d || k.s || '', 62) || (k.rows && k.rows[0] ? k.rows[0].join(': ') : '')].filter(Boolean).join(' · ')), t: k.delta ? k.delta.t : k.t, spark: k.spark })) });
     return g;
@@ -118,9 +119,14 @@
   /* mês corrente: o mês do último dia do extrato, em andamento enquanto o extrato não fecha o mês (ou o fechamento da inadimplência não foi lançado) */
   const textoMesCorrente = () => { const v = M.vigente; if (!v || !v.parcial) return `Hoje é ${dataBR(M.hoje)}. Nenhum mês em andamento: todos os meses do extrato estão fechados.`; const atr = v.atrasoDias; return `Hoje é ${dataBR(M.hoje)}. Mês em andamento: ${F.mes(v.m)}, com o extrato até ${diaMes(v.ate)}${atr >= 2 ? ` (${atr} dias de atraso)` : ''}${v.aguardaFech ? '; o extrato já cobre o mês todo, mas o fechamento da inadimplência (RESUMO_ANUAL) ainda não foi lançado' : ''}.`; };
   const mesTxt = (m) => F.mes(m) + (M.parcial === m ? ' (em andamento)' : '');
-  const mesFechado = () => A.serie[A.n - 1];
+  /* mês dos cards: escolhido no seletor (padrão: o mês corrente em andamento, ou o último fechado) */
+  let mesCard = null;
+  const mesCardEf = () => { const ms = A.serieT.map((r) => r.m); return mesCard && ms.includes(mesCard) ? mesCard : ms[ms.length - 1]; };
+  const selParcial = () => !!(A.parcial && mesCardEf() === A.parcial.m);
+  const mesFechado = () => A.serie.find((r) => r.m === mesCardEf()) || A.serie[A.n - 1]; // mês fechado de referência dos cards
+  const prevDe = (row) => { const i = A.serie.indexOf(row); return i > 0 ? A.serie[i - 1] : null; };
   /* mês em andamento: devolve a linha parcial se ela tem o indicador (senão o card fica no último mês fechado) */
-  const emAnd = (key, positivo) => { const q = A.parcial; return q && q[key] != null && (!positivo || q[key] > 0) ? q : null; };
+  const emAnd = (key, positivo) => { const q = selParcial() ? A.parcial : null; return q && q[key] != null && (!positivo || q[key] > 0) ? q : null; };
   const tagAnd = (q) => `${mesAbrev(q.m)} · em andamento`;
   /* card do mês em andamento: valor do mês parcial, variação contra o último mês fechado e o valor do fechado nas linhas */
   const parc = (ult, q, o) => ({ l: o.l, v: o.v, un: o.un, tag: tagAnd(q), parcial: true, delta: o.pp ? dPP(q[o.key], ult[o.key], o.bom, `vs ${mesAbrev(ult.m)} fechado`) : dRel(q[o.key], ult[o.key], o.bom, `vs ${mesAbrev(ult.m)} fechado`), d: o.d, t: o.t, alerta: o.alerta, rows: [[`${mesAbrev(ult.m)} fechado`, o.fechado]].concat(o.rows || []), spark: A.serieT.map((x) => x[o.key]) });
@@ -136,14 +142,14 @@
 
   /* ---------- 1. Visão geral ---------- */
   function secVisao() {
-    const ult = mesFechado(), prev = A.prev, k = A.k, vig = M.vigente, cob = M.cob;
+    const ult = mesFechado(), prev = prevDe(ult), k = A.k, vig = M.vigente, cob = M.cob;
     const S = section('visao', 'Visão geral', `${F.per(A.ms)}${vig ? ` · mês vigente: ${F.mes(vig.m)}, até ${diaMes(vig.ate)}` : ''}`);
     const pr = prev ? ` vs ${mesAbrev(prev.m)}` : '';
     const recPct = (s) => (s && s.inadIni ? s.recup / s.inadIni : null);
     let proj = null, bt = null;
     if (vig && vig.parcial) { try { bt = M._bt || (M._bt = FM.backtestProjecao(M)); proj = FM.projecaoMes(M, vig.m, vig.dia); } catch (e) { proj = null; } }
     M._projV = proj; const projPad = proj ? proj.pad : vig && vig.projecao;
-    const arr = vig
+    const arr = vig && selParcial()
       ? { l: 'Arrecadação (extrato)', v: F.brl(vig.arr), tag: `${mesAbrev(vig.m)} · até ${diaMes(vig.ate)}`, parcial: true, delta: dRel(vig.arr, vig.antAteDia, 1, `vs ${mesAbrev(vig.ant)} até o dia ${vig.dia}`), d: projPad ? `Projeção do mês: ${F.brl(projPad)} (${vig.antTotal ? F.pctS((projPad - vig.antTotal) / vig.antTotal) : '-'} vs ${mesAbrev(vig.ant)})` : '',
         rows: [[`${mesAbrev(ult.m)} fechado`, F.brl(ult.arr)]].concat(per2(k.arr, A.n)), spark: A.serieT.map((s) => s.arr) }
       : { l: 'Arrecadação (extrato)', v: F.brl(ult.arr), tag: mesAbrev(ult.m), delta: prev && dRel(ult.arr, prev.arr, 1, pr), rows: per2(k.arr, A.n), spark: A.serieT.map((s) => s.arr) };
@@ -198,15 +204,15 @@
 
   /* ---------- 2. Receita e segmentos ---------- */
   function secReceita() {
-    const ult = mesFechado(), prev = A.prev, k = A.k, pr = prev ? ` vs ${mesAbrev(prev.m)}` : '';
+    const ult = mesFechado(), prev = prevDe(ult), k = A.k, pr = prev ? ` vs ${mesAbrev(prev.m)}` : '';
     const S = section('receita', 'Receita e segmentos', 'Quem sustenta a arrecadação: pessoa física, PJ, Grupo Brisanet e SVA.');
-const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
+const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != null && pa[key] > 0 ? pa : null;
     const seg = (l, key, extra) => { const q = parte(key), u = q || ult; return { l, v: F.brl(u[key]), tag: q ? `${mesAbrev(q.m)} · em andamento` : mesAbrev(ult.m), parcial: !!q, delta: q ? dRel(q[key], ult[key], 1, `vs ${mesAbrev(ult.m)} fechado`) : prev && dRel(ult[key], prev[key], 1, pr), d: extra(u), rows: (q ? [[`${mesAbrev(ult.m)} fechado`, F.brl(ult[key])]] : []).concat([['Período', F.brl(k[key])]]), spark: A.serieT.map((s) => s[key]) }; };
     S.sec.append(kpiGrid(S, [
       seg('Pessoa física', 'pf', (u) => `${F.pct(u.pfPct)} da arrecadação`), seg('PJ demais', 'outrosPj', (u) => `${F.pct(u.outrosPj / u.arr)} da arrecadação`),
       seg('Grupo Brisanet', 'grupo', (u) => `${F.pct(u.grupoPct)} do total${u.grupoPctPj != null ? ` · ${F.pct(u.grupoPctPj)} dos PJ` : ''}`), seg('SVA (Rosa Master)', 'sva', (u) => `${F.pct2(u.svaPct)} da arrecadação`),
       { l: 'Concentração dos maiores PJ', v: F.pct(A.top3), d: 'os 3 maiores clientes PJ', rows: [['10 maiores', F.pct(A.top10)], ['PJ que pagaram no período', F.n(A.nPjPagantes)]] },
-      (() => { const v = M.vigente; return v
+      (() => { const v = selParcial() ? M.vigente : null; return v
         ? { l: 'Cartão (extrato)', v: F.brl(v.cartao), tag: `${mesAbrev(v.m)} · até ${diaMes(v.ate)}`, parcial: true, delta: dRel(v.cartao, ult.cartao, 1, `vs ${mesAbrev(ult.m)} fechado`), d: `${F.pct(v.cartao / (v.arr || 1))} da arrecadação`, rows: [[`${mesAbrev(ult.m)} fechado`, F.brl(ult.cartao)], ['Período', F.brl(k.cartao)]], spark: A.serieT.map((s) => s.cartao) }
         : { l: 'Cartão (extrato)', v: F.brl(ult.cartao), tag: mesAbrev(ult.m), delta: prev && dRel(ult.cartao, prev.cartao, 1, pr), d: `${F.pct(ult.cartao / (ult.arr || 1))} da arrecadação`, rows: [['Período', F.brl(k.cartao)]], spark: A.serieT.map((s) => s.cartao) }; })(),
     ]));
@@ -275,7 +281,7 @@ const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
 
   /* ---------- 4. Risco e recuperação ---------- */
   function secRisco() {
-    const ult = mesFechado(), prev = A.prev, k = A.k, pr = prev ? ` vs ${mesAbrev(prev.m)}` : '', sp = A.spc;
+    const ult = mesFechado(), prev = prevDe(ult), k = A.k, pr = prev ? ` vs ${mesAbrev(prev.m)}` : '', sp = A.spc;
     const S = section('risco', 'Risco e recuperação', 'Inadimplência, quanto se recupera, SPC, descontos e perda de equipamentos.');
     const rec = (s) => (s && s.inadIni ? s.recup / s.inadIni : null), rows = linhas().map((s) => ({ ...s, recupPct: rec(s) }));
     S.sec.append(kpiGrid(S, [
@@ -316,7 +322,7 @@ const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
 
   /* ---------- 5. Crescimento e retenção ---------- */
   function secCrescimento() {
-    const ult = mesFechado(), prev = A.prev, k = A.k, pr = prev ? ` vs ${mesAbrev(prev.m)}` : '', p = A.perm;
+    const ult = mesFechado(), prev = prevDe(ult), k = A.k, pr = prev ? ` vs ${mesAbrev(prev.m)}` : '', p = A.perm;
     const S = section('crescimento', 'Crescimento e retenção', 'O que entra e o que sai da base: instalações, cancelamentos, churn e retenção.');
     S.sec.append(kpiGrid(S, [
       (() => { const q = emAnd('inst', true); return q ? parc(ult, q, { l: 'Instalações', v: F.n(q.inst), un: 'placas', key: 'inst', bom: 1, fechado: F.n(ult.inst), rows: [['Período', F.n(k.inst)], ['Média mensal', F.n(Math.round(k.inst / A.n))]] }) : { l: 'Instalações', v: F.n(ult.inst), un: 'placas', tag: mesAbrev(ult.m), delta: prev && dRel(ult.inst, prev.inst, 1, pr), rows: [['Período', F.n(k.inst)], ['Média mensal', F.n(Math.round(k.inst / A.n))]], spark: A.serieT.map((s) => s.inst) }; })(),
@@ -655,6 +661,7 @@ const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
     if (primeiraVez) { const hsh = (location.hash || '').slice(1); if (PAGINAS.some((p) => p.id === hsh)) paginaAtual = hsh; primeiraVez = false; }
     ativaPagina(paginaAtual, true);
     window.__REPORT__ = { R, A, M, de, ate, cfg, paginas: PAGINAS };
+    montaSeletorCards();
     $('#periodo-texto').textContent = `${F.per(A.ms)}${M.vigente && M.vigente.parcial ? ` · ${F.mes(M.vigente.m)} em andamento` : ''}`;
     $('#rodape-dados').textContent = rodapeTexto();
   }
@@ -665,7 +672,13 @@ const pa = A.parcial, parte = (key) => pa && pa[key] != null ? pa : null;
     $('#sel-de').value = de; $('#sel-ate').value = ate;
   }
   function setPeriod(a, b) { de = a; ate = b; if (de > ate) [de, ate] = [ate, de]; $('#sel-de').value = de; $('#sel-ate').value = ate; render(); }
+  function montaSeletorCards() {
+    const sel = $('#sel-card'); if (!sel) return;
+    sel.replaceChildren(...A.serieT.slice().reverse().map((r) => { const o = document.createElement('option'); o.value = r.m; o.textContent = F.mes(r.m) + (r._parcial ? ' (em andamento)' : ''); return o; }));
+    sel.value = mesCardEf();
+  }
   function initControls() {
+    const sc = $('#sel-card'); if (sc) sc.addEventListener('change', (e) => { mesCard = e.target.value; render(); });
     $('#sel-de').addEventListener('change', (e) => setPeriod(e.target.value, $('#sel-ate').value));
     $('#sel-ate').addEventListener('change', (e) => setPeriod($('#sel-de').value, e.target.value));
     document.querySelectorAll('[data-atalho]').forEach((b) => b.addEventListener('click', () => {
