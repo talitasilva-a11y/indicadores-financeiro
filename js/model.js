@@ -664,7 +664,7 @@
       if (b > 0 && a <= 0) {
         // meses seguintes: os fechados e também o mês em andamento (o cliente pode já ter pago nele)
         const lastA = atualMs[atualMs.length - 1], todos = M.parcial ? M.months.concat([M.parcial]) : M.months, later = todos.filter((m) => m > lastA), v = later.find((m) => (c.byM[m] || 0) > 0), fim = todos[todos.length - 1], emAnd = M.parcial && fim === M.parcial;
-        row.voltouEm = v || null; row.voltouAndamento = !!(v && M.parcial === v);
+        row.voltouEm = v || null; row.pagoNaVolta = v ? (c.byM[v] || 0) : 0; row.voltouAndamento = !!(v && M.parcial === v);
         row.sit = !later.length ? 'Sem pagamento no último mês (pode pagar depois)' : v ? 'Voltou a pagar em ' + F.mes(v) + (M.parcial === v ? ' (mês em andamento)' : '') : emAnd ? `Sem pagamento até agora em ${F.mes(fim)} (mês em andamento, pode pagar depois)` : 'Não voltou até ' + F.mes(fim);
       }
       if (b > 0 && a <= 0) out.parou.push(row); else if (b <= 0 && a > 0) out.novo.push(row); else if (a > b) out.mais.push(row); else if (a < b) out.menos.push(row); else out.igual++;
@@ -889,7 +889,7 @@
 
 
     // ===== transições PJ: pularam / pararam de vez / ainda sem pagamento =====
-    A.pjTrans.forEach((t) => { const b = t.b, sm = (arr) => sum(arr, (x) => x.delta); t.voltaram = { n: b.parouVoltaram.length, v: sm(b.parouVoltaram) }; t.deVez = { n: b.parouDeVez.length, v: sm(b.parouDeVez) }; t.aguardando = { n: b.parouAguardando.length, v: sm(b.parouAguardando) }; });
+    A.pjTrans.forEach((t) => { const b = t.b, sm = (arr) => sum(arr, (x) => x.delta); t.voltaram = { n: b.parouVoltaram.length, v: sm(b.parouVoltaram), volta: sum(b.parouVoltaram, (x) => x.pagoNaVolta) }; t.deVez = { n: b.parouDeVez.length, v: sm(b.parouDeVez) }; t.aguardando = { n: b.parouAguardando.length, v: sm(b.parouAguardando) }; });
     A.equipMesesSem = [...new Set(M.mesesSemEquip.filter((m) => ms.includes(m)))];
 
     // ===== indicadores disponíveis para cruzar =====
