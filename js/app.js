@@ -510,7 +510,7 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
     const ref = manual ? g0 : ct;
     kp.push({ l: `${tpl}: pagaram em até 3 dias`, v: ref.c3.n < 20 && ref.c3.n ? 'amostra pequena' : F.pct(ref.c3.pct), s: `${F.n(ref.c3.pagos)} de ${F.n(ref.c3.n)} com 3 dias ou mais de acompanhamento` });
     kp.push({ l: `${tpl}: pagaram em até 7 dias`, v: ref.c7.n < 20 && ref.c7.n ? 'amostra pequena' : F.pct(ref.c7.pct), s: `${F.n(ref.c7.pagos)} de ${F.n(ref.c7.n)} com 7 dias ou mais de acompanhamento` });
-    kp.push({ l: `${tpl}: tempo médio até pagar`, v: ref.mediaDias == null ? '-' : F.n1(ref.mediaDias) + ' dias', s: `média entre os ${F.n(ref.pagos)} que já pagaram, desde ${manual ? 'a entrada na lista' : 'a 1ª cobrança'}` });
+    kp.push({ l: `${tpl}: tempo médio até pagar`, v: ref.mediaDias == null ? '-' : F.n1(ref.mediaDias) + ' dias', s: `média entre os ${F.n(ref.pagosMedia)} que pagaram na data da ${manual ? 'entrada na lista' : '1ª cobrança'} ou depois${ref.antesCobranca ? ` · ${F.n(ref.antesCobranca)} pagaram antes da ${manual ? 'entrada' : '1ª cobrança'} e ficam fora da média` : ''}` });
     kp.push({ l: `Valor médio em aberto (${tpl})`, v: F.brl(g0.valor), s: 'por cliente, no dia em que entrou na lista' });
     if (tp === 'PF') kp.push({ l: 'PF sem cobrança (dívidas antigas)', v: F.pct(sm.pct), s: `${F.n(sm.pagos)} de ${F.n(sm.comCod)} pagaram; entraram na lista antes do discador` });
     S.sec.append(kpiGrid(S, kp, `Cobrança ${tpl}`));

@@ -156,7 +156,7 @@
         return { n: el.length, pagos: p.length, pct: div(p.length, el.length), media: avg(p.map((r) => r[dk])) };
       };
       return { n: rows.length, comCod: comCod.length, semCod: rows.length - comCod.length, pagos: pagos.length, pct: div(pagos.length, rows.length), pctCod: div(pagos.length, comCod.length), valor: avg(rows.map((r) => r.valor)),
-        mediaDias: avg(pagos.map((r) => r[dk])), mesmoDia: pagos.filter((r) => r[dk] === 0).length, c3: coorte(3), c7: coorte(7), c15: coorte(15), _rows: rows, _dk: dk, _base: base };
+        mediaDias: avg(pagos.filter((r) => r[dk] >= 0).map((r) => r[dk])), pagosMedia: pagos.filter((r) => r[dk] >= 0).length, antesCobranca: pagos.filter((r) => r[dk] < 0).length, mesmoDia: pagos.filter((r) => r[dk] === 0).length, c3: coorte(3), c7: coorte(7), c15: coorte(15), _rows: rows, _dk: dk, _base: base };
     };
     const pf = L.filter((r) => r.tipo === 'PF'), pj = L.filter((r) => r.tipo === 'PJ');
     const bloco = (pf, tp) => {
