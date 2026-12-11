@@ -652,6 +652,21 @@
     return out;
   }
 
+  /* mês em andamento contra o período escolhido (base = média mensal do período; atual = o que já entrou no mês vigente) */
+  function livePJ(M, baseMs) {
+    const mv = M.parcial, n = baseMs.length, dia = M.vigente.dia, out = { m: mv, n, dia, parou: [], novo: [], mais: [], menos: [], igual: 0 };
+    for (const c of M.pjc.values()) {
+      const b = sum(baseMs, (m) => c.byM[m] || 0) / n, a = c.byM[mv] || 0;
+      if (b <= 0 && a <= 0) continue;
+      const row = { cod: c.cod, nome: c.nome, tags: c.tags, hab: c.hab, diaMin: c.diaMin, diaMax: c.diaMax, ultimo: c.ultimoPag, base: b, atual: a, delta: a - b };
+      if (b > 0 && a <= 0) { row.atraso = c.hab != null && Math.round(c.hab) < dia; row.diasAtraso = row.atraso ? dia - Math.round(c.hab) : 0; row.foraJanela = c.diaMax != null && c.diaMax < dia; out.parou.push(row); }
+      else if (b <= 0 && a > 0) out.novo.push(row); else if (a > b) out.mais.push(row); else if (a < b) out.menos.push(row); else out.igual++;
+    }
+    out.parou.sort((x, y) => (y.atraso ? 1 : 0) - (x.atraso ? 1 : 0) || x.delta - y.delta); out.novo.sort((x, y) => y.delta - x.delta); out.mais.sort((x, y) => y.delta - x.delta); out.menos.sort((x, y) => x.delta - y.delta);
+    out.atrasados = out.parou.filter((r) => r.atraso);
+    return out;
+  }
+
   /* ---------------- análise de um período ---------------- */
   function bridgePJ(M, baseMs, atualMs) {
     const out = { parou: [], novo: [], mais: [], menos: [], igual: 0 };
@@ -757,6 +772,7 @@
 
     // PJ: ponte, mês a mês
     A.pjBridge = cmp ? bridgePJ(M, cmp.base, cmp.atual) : null;
+    A.pjLive = M.parcial && M.vigente ? livePJ(M, ms) : null;
     A.pjTrans = [];
     for (let i = 0; i < ms.length - 1; i++) { const b = bridgePJ(M, [ms[i]], [ms[i + 1]]); A.pjTrans.push({ de: ms[i], para: ms[i + 1], b }); }
     if (A.parcial && ms.length) A.pjTrans.push({ de: ms[ms.length - 1], para: A.parcial.m, parcial: true, b: bridgePJ(M, [ms[ms.length - 1]], [A.parcial.m]) });
