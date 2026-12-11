@@ -14,6 +14,12 @@ O site é estático e fica no repositório `talitasilva-a11y/indicadores-finance
 > - o `build_dados.py` roda `ferramentas/verificar_privacidade.py` **antes** de gravar o `dados.js` e **se recusa a gravar** se achar nome sem máscara, documento, placa, e-mail ou telefone;
 > - o `.gitignore` bloqueia planilhas (`.xlsx`, `.csv`…) e as pastas `inadimplentes*/`, `discador*/`, `listas/` e `privado/`. **Nunca suba a planilha original nem a lista do discador para o repositório.**
 
+## Cobrança: pagamentos, clientes sem código e régua
+- Só conta como pago quem tem **pagamento maior que R$ 0,00** na ARRECADAÇÃO DETALHADA depois de entrar na lista (pagamento de R$ 0,00 não é dinheiro que entrou).
+- Cliente da lista **sem código** também conta como pago se o nome aparece na ARRECADAÇÃO DETALHADA (inclusive em linhas sem código). A coluna `pago_por_nome` da aba SITE_COBRANCA marca como foi achado: `1` = mesmo nome, `2` = nome parecido (sem LTDA/ME e em outra ordem), só quando único.
+- **Depois de mudar o `.gs`, cole a versão nova no Apps Script e rode `atualizarAbasDoSite`** (ou rode `build_dados.py`) para a aba SITE_COBRANCA ganhar a coluna nova. Sem isso, os clientes sem código continuam sem pagamento.
+- A página **Régua de cobrança** mostra as etapas e faixas e o resultado por faixa de atraso. Para medir cada etapa (SMS em D+1, aviso de bloqueio, bloqueio) faltam a data de vencimento da fatura e os disparos de SMS e e-mail.
+
 ## 2. Como atualizar os dados
 
 ### Opção A (automática): planilha publicada + script do Google Sheets

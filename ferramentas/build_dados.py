@@ -231,12 +231,19 @@ def monta_cobranca(lista, voz, chat, det, marcas=None):
     def tel9(v): return d10(v)[-9:]
     def dia(v): t, _ = pdate(v); return None if t is None else t.strftime('%Y-%m-%d')
     def difd(a, b): return (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
-    pag, nome_cods, ultimo = {}, {}, ''
+    SUF = {'LTDA', 'ME', 'EPP', 'EIRELI', 'SA', 'S', 'A'}
+    def nk2(s): return ' '.join(sorted(t for t in nk(s).split() if t not in SUF))
+    pag, nome_cods, pag_n, pag_n2, ultimo = {}, {}, {}, {}, ''
     for cod, nome, v, val in zip(det['Código'], det['Cliente_orig'], det['Data do pagamento'], det['Valor']):
-        if cod is None or pd.isna(cod) or not v: continue
-        cod = int(cod); pag.setdefault(cod, []).append((v, val)); nome_cods.setdefault(nk(nome), set()).add(cod)
+        if not v: continue
         if v > ultimo: ultimo = v
-    for l in pag.values(): l.sort(key=lambda x: x[0])
+        n = nk(nome); tem_cod = not (cod is None or pd.isna(cod))
+        if tem_cod: nome_cods.setdefault(n, set()).add(int(cod))
+        if val is None or pd.isna(val) or not val > 0: continue  # pagamento de R$ 0,00 não é pagamento
+        if tem_cod: pag.setdefault(int(cod), []).append((v, val))
+        if n:
+            pag_n.setdefault(n, []).append((v, val)); g = pag_n2.setdefault(nk2(n), {'nomes': set(), 'pags': []}); g['nomes'].add(n); g['pags'].append((v, val))
+    for l in list(pag.values()) + list(pag_n.values()) + [g['pags'] for g in pag_n2.values()]: l.sort(key=lambda x: x[0])
     voz_dias, voz_id, tel_id = {}, {}, {}
     for nome, i, tel, dta in zip(voz['Nome do Cliente'], voz['Id do Cliente'], voz['Telefone'], voz['Data']):
         d_ = dia(dta); i = idval(i); n = nk(nome)
@@ -267,10 +274,17 @@ def monta_cobranca(lista, voz, chat, det, marcas=None):
         vd, cd = sorted(voz_dias.get(n, ())), sorted(chat_dias.get(n, ()))
         todos = vd + cd; contato = min(todos) if todos else None
         canal = 'voz+chat' if vd and cd else 'voz' if vd else 'chat' if cd else ''
-        pagou = val_pago = None
+        pagou = val_pago = None; por_nome = 0
         if cod is not None:
             for dpag, vpag in pag.get(cod, []):
                 if dpag >= entrada: pagou, val_pago = dpag, vpag; break
+        else:  # sem código: pagamento achado pelo nome na arrecadação (1 = mesmo nome; 2 = nome parecido, só quando único)
+            for dpag, vpag in pag_n.get(n, []):
+                if dpag >= entrada: pagou, val_pago, por_nome = dpag, vpag, 1; break
+            g2 = pag_n2.get(nk2(n))
+            if pagou is None and g2 and len(g2['nomes']) == 1:
+                for dpag, vpag in g2['pags']:
+                    if dpag >= entrada: pagou, val_pago, por_nome = dpag, vpag, 2; break
         # canal da última cobrança feita até o dia do pagamento (cobrança no mesmo dia conta)
         canal_pagou = ult_cobr = None
         if pagou:
@@ -280,7 +294,7 @@ def monta_cobranca(lista, voz, chat, det, marcas=None):
         out.append({'tipo': 'PJ' if c['pj'] else 'PF', 'entrada': entrada, 'atraso_entrada': x['atraso'], 'valor': round(x['valor'], 2), 'canal': canal, 'contato': contato,
                     'n_voz': len(vd), 'n_chat': len(cd), 'dias_lista': len(c['dias']), 'codigo_ok': 0 if cod is None else 1, 'pagou': pagou, 'valor_pago': val_pago,
                     'dias_entrada': difd(entrada, pagou) if pagou else None, 'dias_contato': difd(contato, pagou) if (pagou and contato) else None,
-                    'canal_pagou': canal_pagou, 'no_spc': int(n in m_spc), 'cancelado': int(n in m_canc), 'contingente': int(n in m_cont), 'observado_ate': ultimo or None})
+                    'canal_pagou': canal_pagou, 'no_spc': int(n in m_spc), 'cancelado': int(n in m_canc), 'contingente': int(n in m_cont), 'observado_ate': ultimo or None, 'pago_por_nome': por_nome})
     return out
 
 if all(tem_aba(a) for a in ('INADIMPLÊNCIA DETALHADA', 'DISCADOR VOZ', 'DISCADOR CHAT')):

@@ -51,3 +51,25 @@ test('SITE_COBRANCA é anônima e calcula o prazo até pagar', () => {
   const texto = JSON.stringify(out);
   for (const proibido of ['Ana', 'Bruno', 'Empresa', '123.456', '12.345', '85999', 'LTDA']) assert.equal(texto.includes(proibido), false, 'vazou: ' + proibido);
 });
+
+test('cliente sem código conta como pago quando o nome está na arrecadação; R$ 0,00 não conta', () => {
+  const lista = { head: ['Data do relatório', 'Faixa de atraso', 'Cliente', 'Documento', 'Fatura', 'Vencimento', 'Atraso (dias)', 'Valor (R$)', 'Cidade', 'Estado'], rows: [
+    ['2026-11-17', 'Até 60 dias', 'Carla Dias', '111.111.111-11', 1, '2026-11-01', 16, 80, 'Fortaleza', 'CE'],
+    ['2026-11-17', 'Até 60 dias', 'Padaria Sol Ltda', '12.345.678/0001-90', 2, '2026-11-01', 16, 300, 'Fortaleza', 'CE'],
+    ['2026-11-17', 'Até 60 dias', 'Davi Melo', '222.222.222-22', 3, '2026-11-01', 16, 90, 'Fortaleza', 'CE'],
+    ['2026-11-17', 'Até 60 dias', 'Eva Nunes', '333.333.333-33', 4, '2026-11-01', 16, 70, 'Fortaleza', 'CE']] };
+  const voz = { head: ['Nome do Cliente', 'Id do Cliente', 'Telefone', 'Data'], rows: [['Eva Nunes', 21, 85999990009, '2026-11-17']] };
+  const chat = { head: ['CLIENTE', 'TELEFONE', 'Data'], rows: [] };
+  const d = { head: CAB, rows: [
+    ['2026-11-01', '', 'CARLA DIAS', 'PF', '2026-11-20', 80, ''],               // linha sem código: casa pelo nome
+    ['2026-11-01', 5, 'SOL PADARIA', 'PJ', '2026-11-22', 300, ''],              // nome parecido (outra ordem, sem LTDA), único
+    ['2026-11-01', 6, 'DAVI MELO', 'PF', '2026-11-19', 0, ''],                  // R$ 0,00: não conta
+    ['2026-11-01', 21, 'EVA NUNES', 'PF', '2026-11-18', 70, '']] };
+  const out = cobranca_({ 'INADIMPLÊNCIA DETALHADA': lista, 'DISCADOR VOZ': voz, 'DISCADOR CHAT': chat, 'ARRECADAÇÃO DETALHADA': d, CANCELAMENTOS: { head: ['data', 'id', 'cliente', 'motivo'], rows: [] }, SPC: { head: ['data', 'nome', 'tipo', 'valor', 'situacao'], rows: [] } }, 'America/Fortaleza');
+  const h = out[0], l = (i) => Object.fromEntries(h.map((k, j) => [k, out[i][j]]));
+  const carla = l(1), padaria = l(2), davi = l(3), eva = l(4);
+  assert.equal(carla.codigo_ok, 0); assert.equal(carla.pagou, '2026-11-20'); assert.equal(carla.valor_pago, 80); assert.equal(carla.pago_por_nome, 1);
+  assert.equal(padaria.pagou, '2026-11-22'); assert.equal(padaria.pago_por_nome, 2);
+  assert.equal(davi.pagou, ''); assert.equal(davi.valor_pago, '', 'R$ 0,00 não é pagamento');
+  assert.equal(eva.codigo_ok, 1); assert.equal(eva.pagou, '2026-11-18'); assert.equal(eva.pago_por_nome, 0);
+});

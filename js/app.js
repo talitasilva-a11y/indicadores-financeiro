@@ -238,6 +238,66 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
     return S;
   }
 
+  /* ---------- Régua de cobrança ---------- */
+  const REGUA = [
+    { fase: 'ante', t: 'Antes do vencimento', passos: [
+      { d: 'D-10', sub: 'PF · PJ quando o boleto é gerado', n: 'Fatura disponível', c: ['SMS', 'E-mail'] }, { d: 'D-5', n: 'Lembrete', c: ['SMS'] }, { d: 'D-3', n: 'Lembrete', c: ['SMS', 'E-mail'] }, { d: 'D-1', n: 'Lembrete', c: ['SMS'] }] },
+    { fase: 'venc', t: 'Vencimento', passos: [{ d: 'D0', n: 'Vence hoje', c: ['SMS', 'E-mail'] }] },
+    { fase: 'atr', t: 'Atraso e bloqueio', passos: [
+      { d: 'D+1', n: 'Fatura em aberto', c: ['SMS'] }, { d: 'D+4 · D+9', sub: 'PF · PJ · acesso ativo', n: 'Aviso de bloqueio', c: ['SMS', 'E-mail'] },
+      { d: 'D+5 · D+10', sub: 'PF · PJ', n: 'Bloqueio do acesso ao aplicativo', c: [], tracejado: true }, { d: 'D+6 · D+11', sub: 'PF · PJ · bloqueado', n: 'Acesso bloqueado', c: ['SMS', 'E-mail'] }] },
+    { fase: 'man', t: 'Ações manuais', passos: [
+      { d: 'D+40', sub: '30 dias de bloqueio', n: 'Aviso de 30 dias de bloqueio', c: ['Manual'], pj: true }, { d: 'D+70*', sub: '60 dias de bloqueio', n: 'Notificação extrajudicial', c: ['Manual'], pj: true },
+      { d: '3ª fatura*', sub: 'vencida em aberto', n: 'Cancelamento por inadimplência', c: ['Manual'] }, { d: '+7 dias', sub: 'após o cancelamento', n: 'Negativação', c: ['Manual'] }] },
+  ];
+  const FAIXAS_REGUA = [
+    { x: 'D+1 a D+60', cor: 'f1', l: [['E-mail', 'toda terça'], ['Chat e ligação', 'terça a sexta']] }, { x: 'D+61 a D+180', cor: 'f2', l: [['E-mail', 'segunda, a cada 15 dias'], ['Chat e ligação', 'toda segunda']] },
+    { x: 'D+181 a D+366', cor: 'f3', l: [['E-mail', 'todo dia 1'], ['Chat e ligação', '1x por mês, dias 1 a 5']] }, { x: 'D+367 em diante', cor: 'f4', l: [['E-mail', '2/1, 1/4, 1/7 e 1/10'], ['Chat e ligação', 'jan, abr, jul e out, dias 1 a 5']] },
+  ];
+  function secRegua() {
+    const c = M.cob, fx = c && c.faixas;
+    const S = section('regua', 'Régua de cobrança', 'PF e PJ · dias contados a partir do vencimento atual da fatura. Abaixo da régua: quais faixas de atraso mais recuperam.'); S.pending = [];
+    const chip = (k) => h('span', { class: 'rg-chip rg-' + (k === 'SMS' ? 'sms' : k === 'E-mail' ? 'em' : 'man'), text: k });
+    const linha = h('div', { class: 'rg' }, REGUA.map((f) => h('div', { class: 'rg-fase rg-f-' + f.fase, style: `--n:${f.passos.length}` },
+      h('div', { class: 'rg-fh', text: f.t }),
+      h('div', { class: 'rg-passos' }, f.passos.map((p) => h('div', { class: 'rg-p' + (p.tracejado ? ' tr' : '') },
+        h('b', { class: 'rg-d', text: p.d }), p.sub ? h('span', { class: 'rg-s', text: p.sub }) : null, h('span', { class: 'rg-n', text: p.n }),
+        h('span', { class: 'rg-cs' }, p.c.map(chip), p.pj ? h('span', { class: 'rg-chip rg-pj', text: 'Só PJ' }) : null)))))));
+    S.rs.items.push({ type: 'bullets', title: 'Etapas da régua', lines: REGUA.map((f) => `${f.t}: ` + f.passos.map((p) => `${p.d} ${p.n}${p.c.length ? ' (' + p.c.join(', ') + ')' : ''}`).join(' · ')) });
+    S.sec.append(card('Etapas da régua', h('div', null, h('div', { class: 'rg-leg' }, h('span', null, chip('SMS'), ' automático'), h('span', null, chip('E-mail'), ' automático'), h('span', null, chip('Manual'), ' e-mail manual')), linha),
+      'SMS às 7h da manhã. E-mail no horário de envio atual. Todos os dias, inclusive fim de semana e feriado. * A data da notificação extrajudicial e a do cancelamento ainda estão em definição.'));
+    S.sec.append(sub('Faixas de cobrança em atraso'));
+    S.sec.append(h('div', { class: 'rg-faixas' }, FAIXAS_REGUA.map((f) => h('div', { class: 'rg-fx ' + f.cor }, h('h4', { text: f.x }), f.l.map(([a, b]) => h('p', null, h('span', { text: a }), h('b', { text: b })))))));
+    S.rs.items.push({ type: 'bullets', title: 'Faixas de cobrança em atraso', lines: FAIXAS_REGUA.map((f) => `${f.x}: ` + f.l.map(([a, b]) => `${a} ${b}`).join('; ')) });
+    S.sec.append(card('Quando o cliente paga', h('div', { class: 'rg-paga' },
+      [['Pagamento identificado', 'Para quem ainda não foi negativado', ['SMS', 'E-mail']], ['Pagamento total após a negativação', 'Regularização e retirada do SPC em até 5 dias úteis', ['Manual']], ['Pagamento parcial após a negativação', 'Acordo: a restrição volta se uma parcela ficar em aberto', ['Manual']]]
+        .map(([a, b, cs]) => h('div', { class: 'rg-pg' }, h('b', { text: a }), h('span', { text: b }), h('span', { class: 'rg-cs' }, cs.map(chip)))))));
+    S.sec.append(sub('Resultado por faixa: onde a cobrança rende'));
+    if (!fx || !fx.todos.length) { S.sec.append(note(S, 'Sem dados de cobrança para avaliar as faixas. Preencha as abas INADIMPLÊNCIA DETALHADA, DISCADOR VOZ e DISCADOR CHAT e atualize os dados.')); return S; }
+    const t = fx.todos, melhor = t.slice().sort((a, b) => (b.pago || 0) - (a.pago || 0))[0], tot = sum(t, (f) => f.pago), pagosTot = sum(t, (f) => f.pagos), nTot = sum(t, (f) => f.n), vTot = sum(t, (f) => f.valor);
+    S.sec.append(kpiGrid(S, [
+      { l: 'Recuperado pela lista', v: F.brl(tot), d: `${F.pct(tot / (vTot || 1))} dos ${F.brl(vTot)} da lista · ${F.n(pagosTot)} de ${F.n(nTot)} clientes pagaram` },
+      { l: 'Faixa que mais recupera', v: melhor ? melhor.x : '-', d: melhor ? `${F.brl(melhor.pago)} (${F.pct(melhor.partTotal)} do recuperado) · ${F.pct(melhor.pct)} dos clientes pagaram` : '', t: 'bom' },
+      { l: 'Pagam em até 1 dia', v: F.pct(div2(sum(t, (f) => (f.ate1 || 0) * f.pagos), pagosTot)), d: 'dos que pagaram, contado da entrada na lista' },
+      { l: 'Pagam em até 7 dias', v: F.pct(div2(sum(t, (f) => (f.ate7 || 0) * f.pagos), pagosTot)), d: 'dos que pagaram, contado da entrada na lista' },
+    ]));
+    const cols = (tp) => [{ h: 'Faixa (atraso na entrada)', f: (r) => r.x }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Pagaram', n: 1, f: (r) => `${F.n(r.pagos)} (${F.pct(r.pct)})` }, { h: 'Valor na lista', n: 1, f: (r) => F.brl(r.valor) }, { h: 'Recuperado', n: 1, f: (r) => F.brl(r.pago), tone: (r) => (r.pago > 0 ? 'bom' : 'neu'), heat: (r) => r.pago }, { h: '% do valor', n: 1, f: (r) => F.pct(r.pctValor) }, { h: '% do total recuperado', n: 1, f: (r) => F.pct(r.partTotal) }, { h: 'Dias até pagar', n: 1, f: (r) => (r.dias == null ? '-' : F.n1(r.dias)) }, { h: 'Pagaram em até 3 dias', n: 1, f: (r) => (r.ate3 == null ? '-' : F.pct(r.ate3)) }, { h: 'Contatos por cliente', n: 1, f: (r) => (tp === 'PJ' ? '-' : F.n1(r.contatos || 0)) }];
+    const nomes = FAIXAS_REGUA.map((f) => f.x);
+    const rows = nomes.map((x) => ({ x, pf: (fx.PF.find((y) => y.x === x) || {}).pago || 0, pj: (fx.PJ.find((y) => y.x === x) || {}).pago || 0 })).filter((r, i) => r.pf || r.pj || i < 3);
+    S.sec.append(chartCard(S, 'Valor recuperado por faixa de atraso', (el) => C.bars(el, { rows, series: [{ key: 'pf', label: 'PF', color: PAL.violeta }, { key: 'pj', label: 'PJ', color: PAL.laranja }], fmt: F.brlC, fmtTip: F.brl, xfmt: (x) => x, label: 'Valor recuperado por faixa de atraso, PF e PJ' }), { legend: [['PF', PAL.violeta], ['PJ', PAL.laranja]], nota: 'Valor pago na ARRECADAÇÃO DETALHADA, limitado ao valor da dívida na lista.' }));
+    S.sec.append(tableCard(S, 'Pessoa física: resultado por faixa', cols('PF'), fx.PF, { max: 6 }));
+    if (fx.PJ.length) S.sec.append(tableCard(S, 'PJ: resultado por faixa', cols('PJ'), fx.PJ, { max: 6, nota: 'PJ é cobrado manualmente (sem discador), por isso não há contatos por cliente.' }));
+    S.sec.append(text(S, [
+      'A faixa é o atraso do cliente no dia em que entrou na lista de inadimplentes. Ela aproxima os dias de atraso da régua, mas não é exatamente D+ contado do vencimento da fatura.',
+      `Valor recuperado = o que o cliente pagou na ARRECADAÇÃO DETALHADA depois de entrar na lista (inclusive quem está sem código e foi achado pelo nome). Pagamento de R$ 0,00 não conta.`,
+      'Com os dados atuais dá para comparar as faixas, mas não as etapas individuais (SMS em D+1, aviso de bloqueio, bloqueio do acesso): faltam a data de vencimento da fatura e os disparos de SMS e e-mail. Com essas duas informações dá para ver em que dia depois do vencimento o pagamento salta.',
+      'Quem recebeu mais contatos é, em geral, quem não pagou logo. Por isso "contatos por cliente" descreve a carga de cobrança de cada faixa, não o efeito dela.',
+    ], 'Leitura e cuidados', { recolhido: true }));
+    return S;
+  }
+  const div2 = (a, b) => (b ? a / b : null);
+  const sum = (a, f) => a.reduce((acc, x) => acc + (f ? f(x) : x || 0), 0);
+
   /* ---------- 3. Clientes PJ ---------- */
   const sum2 = (rows) => rows.reduce((a, r) => a + r.delta, 0);
   function secPJ() {
@@ -498,14 +558,18 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
     cobRecup(S, c);
     const sc = c.semCodigo;
     if (sc) S.sec.append(tableCard(S, 'Clientes da lista sem código identificado', [{ h: 'Grupo', f: (r) => r.k }, { h: 'Clientes', n: 1, f: (r) => F.n(r.n) }, { h: 'Valor em aberto', n: 1, f: (r) => F.brl(r.v) }, { h: '% do valor da lista', n: 1, f: (r) => F.pct(r.v / (sc.valorTotalLista || 1)) }], [{ k: 'Pessoa física', n: sc.pf, v: sc.valorPf }, { k: 'PJ', n: sc.pj, v: sc.valorPj }], { max: 4,
-      nota: `${F.n(sc.n)} de ${F.n(c.total)} clientes da lista não têm código: o nome deles não aparece em nenhum pagamento de 2026 nem no discador. Atraso médio de ${F.n(Math.round(sc.atrasoMedio || 0))} dias (${F.n(sc.acima180)} acima de 180 dias; ${F.n(sc.ate60)} com até 60 dias) e ${F.n(sc.cobrados)} cobrados. São dívidas antigas de quem não pagou nada no ano, por isso entram nas taxas como "sem pagamento encontrado". Se algum deles pagou com outro nome na ARRECADAÇÃO DETALHADA, o cruzamento por nome não enxerga: conferir esses casos na planilha.` }));
+      nota: `${F.n(sc.n)} de ${F.n(c.total)} clientes da lista não têm código. Para eles o pagamento é procurado pelo nome na ARRECADAÇÃO DETALHADA (inclusive nas linhas sem código): ${F.n(sc.pagos)} já pagaram (${F.brl(sc.valorPago)}) e contam como pagos. Os demais (${F.n(sc.n - sc.pagos)}) seguem como "sem pagamento encontrado". Atraso médio de ${F.n(Math.round(sc.atrasoMedio || 0))} dias (${F.n(sc.acima180)} acima de 180 dias; ${F.n(sc.ate60)} com até 60 dias) e ${F.n(sc.cobrados)} cobrados.` }));
+    const cc = c.concil;
+    if (cc) S.sec.append(tableCard(S, 'De onde vem o valor recuperado da lista', [{ h: 'Grupo', f: (r) => r.k }, { h: 'Clientes', n: 1, f: (r) => F.n(r.g.n) }, { h: 'Valor na lista', n: 1, f: (r) => F.brl(r.g.valor) }, { h: 'Já pagaram', n: 1, f: (r) => F.n(r.g.pagos) }, { h: 'Valor pago (arrecadação)', n: 1, f: (r) => F.brl(r.g.pago), tone: (r) => (r.g.pago > 0 ? 'bom' : 'neu') }],
+      [{ k: 'Com código', g: cc.cod }, { k: 'Sem código, pagamento achado pelo nome', g: cc.semCodPago }, { k: 'Sem código, sem pagamento encontrado', g: cc.semCodAberto }, { k: 'Total da lista', g: cc.total }], { max: 4,
+        nota: `Todo valor pago vem da ARRECADAÇÃO DETALHADA, limitado ao valor da dívida na lista. Pagamento de R$ 0,00 não conta como pago${cc.pagosZero ? ` (${F.n(cc.pagosZero)} caso(s) neste período)` : ''}. A linha "sem código, pagamento achado pelo nome" mostra o que entraria de fora se só valesse o código.` }));
     S.sec.append(text(S, [
       'Como ler: o cliente entra na lista de inadimplentes, é cobrado por voz e/ou chat e, quando aparece um pagamento dele na ARRECADAÇÃO DETALHADA, conta o tempo desde a primeira cobrança. Quem não aparece pagando ainda não pagou até a data de corte.',
       'A data do pagamento é a do crédito no extrato. Quem paga num dia pode ser creditado no seguinte, então o prazo de 0 a 3 dias pode incluir pagamentos feitos antes da cobrança.',
       'Quem recebeu voz e chat é, em geral, quem não pagou depois da primeira ligação: a comparação entre canais descreve os grupos, não mede o efeito de cada canal.',
       `PJ é cobrado manualmente e entra no discador em ${F.data(cfg.discadorPJdesde || '2026-12-01')}. A foto de antes do discador está guardada em data/baseline-pj.js para comparar depois. Os PF sem cobrança entraram na lista em 13/11 (dívidas antigas), antes de o discador começar.`,
       'Grupos com poucos clientes (menos de 20 acompanhados no prazo) aparecem como "amostra pequena": 3 de 3 é 100%, mas não diz nada ainda.',
-      `${F.n(c.semCod)} de ${F.n(c.total)} clientes não têm código identificável (nenhum pagamento deles em 2026) e entram nas taxas como "sem pagamento encontrado". O nome do cliente nunca é publicado nesta página: a aba de cobrança é anônima.`,
+      `${F.n(c.semCod)} de ${F.n(c.total)} clientes não têm código. Se o nome deles aparece na ARRECADAÇÃO DETALHADA depois da entrada na lista, o pagamento conta; senão entram como "sem pagamento encontrado". O nome do cliente nunca é publicado nesta página: a aba de cobrança é anônima.`,
     ], 'Leitura e cuidados', { recolhido: true }));
     return S;
   }
@@ -652,7 +716,7 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
   /* ---------- páginas do painel ---------- */
   const PAGINAS = [
     { id: 'visao', t: 'Visão geral', s: ['visao'] }, { id: 'receita', t: 'Receita e segmentos', s: ['receita'] }, { id: 'pj', t: 'Clientes PJ', s: ['pj'] },
-    { id: 'risco', t: 'Risco e recuperação', s: ['risco'] }, { id: 'cobranca', t: 'Cobrança', s: ['cobranca'] }, { id: 'contingentes', t: 'Contingentes', s: ['contingentes'] },
+    { id: 'risco', t: 'Risco e recuperação', s: ['risco'] }, { id: 'cobranca', t: 'Cobrança', s: ['cobranca'] }, { id: 'regua', t: 'Régua de cobrança', s: ['regua'] }, { id: 'contingentes', t: 'Contingentes', s: ['contingentes'] },
     { id: 'crescimento', t: 'Crescimento e retenção', s: ['crescimento', 'permanencia'] }, { id: 'ritmo', t: 'Ritmo e cruzamentos', s: ['ritmo', 'cruzamentos'] }, { id: 'qualidade', t: 'Dados', s: ['qualidade', 'definicoes'] },
   ];
   /* O que entra no relatório RESUMIDO: por seção, os indicadores ('kpis') e os itens com estes títulos (texto exato ou expressão). */
@@ -680,7 +744,7 @@ const pa = selParcial() ? A.parcial : null, parte = (key) => pa && pa[key] != nu
     redraw = []; newReport();
     A = analyze(M, de, ate);
     const main = $('#conteudo'); main.replaceChildren();
-    const secs = [secVisao(), secReceita(), secPJ(), secRisco(), secCobranca(), secContingentes(), secCrescimento(), secPerm(), secRitmo(), secCruzamentos(), secQualidade(), secDefs()];
+    const secs = [secVisao(), secReceita(), secPJ(), secRisco(), secCobranca(), secRegua(), secContingentes(), secCrescimento(), secPerm(), secRitmo(), secCruzamentos(), secQualidade(), secDefs()];
     const byId = Object.fromEntries(secs.map((S) => [S.rs.id, S.sec])), tabs = $('#tabs'); tabs.replaceChildren();
     PAGINAS.forEach((p) => {
       const pg = h('div', { class: 'pagina', id: 'pg-' + p.id, role: 'tabpanel', 'aria-labelledby': 'tab-' + p.id }); p.s.forEach((id) => byId[id] && pg.append(byId[id])); main.append(pg);

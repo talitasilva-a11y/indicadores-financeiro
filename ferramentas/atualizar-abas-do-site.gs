@@ -159,11 +159,13 @@ function extrato_(tab, fuso) {
 
 /* ---- COBRANÇA (anônima): quanto tempo o cliente leva para pagar depois de entrar na lista e de ser cobrado ---- */
 function chaveNome_(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
+/** Chave de nome sem sufixo societário e sem ordem (casamento aproximado, só quando o resultado é único). */
+function chaveNome2_(s) { return chaveNome_(s).split(' ').filter(function (t) { return t && ['LTDA', 'ME', 'EPP', 'EIRELI', 'SA', 'S', 'A'].indexOf(t) < 0; }).sort().join(' '); }
 function tel9_(v) { return String(typeof v === 'number' ? Math.round(v) : (v == null ? '' : v)).replace(/\D/g, '').slice(-9); }
 function difDias_(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
 function maxAte_(lista, limite) { var m = ''; lista.forEach(function (x) { if (x <= limite && x > m) m = x; }); return m; }
 
-var COBRANCA_CAB = ['tipo', 'entrada', 'atraso_entrada', 'valor', 'canal', 'contato', 'n_voz', 'n_chat', 'dias_lista', 'codigo_ok', 'pagou', 'valor_pago', 'dias_entrada', 'dias_contato', 'canal_pagou', 'no_spc', 'cancelado', 'contingente', 'observado_ate'];
+var COBRANCA_CAB = ['tipo', 'entrada', 'atraso_entrada', 'valor', 'canal', 'contato', 'n_voz', 'n_chat', 'dias_lista', 'codigo_ok', 'pagou', 'valor_pago', 'dias_entrada', 'dias_contato', 'canal_pagou', 'no_spc', 'cancelado', 'contingente', 'observado_ate', 'pago_por_nome'];
 
 /** Uma linha por cliente que entrou na lista. NÃO sai nome, documento nem telefone: só tipo, datas, valores e canal. */
 function cobranca_(src, fuso) {
@@ -173,15 +175,26 @@ function cobranca_(src, fuso) {
   var gC = [['CLIENTE', 'Nome do Cliente', 'Nome'], ['TELEFONE'], ['Data']];
   exigeColunas_(lista, 'INADIMPLÊNCIA DETALHADA', gL); exigeColunas_(voz, 'DISCADOR VOZ', gV); exigeColunas_(chat, 'DISCADOR CHAT', gC);
   var iL = indice_(lista.head), iV = indice_(voz.head), iC = indice_(chat.head), iD = indice_(det.head);
-  var pag = {}, nomeCods = {}, ultimo = '';
+  var pag = {}, nomeCods = {}, pagN = {}, pagN2 = {}, ultimo = '';
+  var porData = function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; };
   det.rows.forEach(function (r) {
-    var cod = inteiro_(pegaAlt_(r, iD, ALT_DET.cod)), dia = data_(pegaAlt_(r, iD, ALT_DET.data), fuso).iso;
-    if (cod === '' || !dia) return;
-    (pag[cod] = pag[cod] || []).push([dia, dinheiro_(pegaAlt_(r, iD, ALT_DET.valor))]);
-    var n = chaveNome_(pegaAlt_(r, iD, ALT_DET.cliente)); nomeCods[n] = nomeCods[n] || {}; nomeCods[n][cod] = true;
+    var cod = inteiro_(pegaAlt_(r, iD, ALT_DET.cod)), dia = data_(pegaAlt_(r, iD, ALT_DET.data), fuso).iso, val = dinheiro_(pegaAlt_(r, iD, ALT_DET.valor));
+    if (!dia) return;
     if (dia > ultimo) ultimo = dia;
+    var n = chaveNome_(pegaAlt_(r, iD, ALT_DET.cliente));
+    if (cod !== '') { nomeCods[n] = nomeCods[n] || {}; nomeCods[n][cod] = true; }
+    // pagamento de R$ 0,00 não é pagamento (não entrou dinheiro)
+    if (!(val > 0)) return;
+    if (cod !== '') (pag[cod] = pag[cod] || []).push([dia, val]);
+    // por nome (inclusive linhas sem código): serve a quem está na lista sem código
+    if (n) {
+      (pagN[n] = pagN[n] || []).push([dia, val]);
+      var n2 = chaveNome2_(n); pagN2[n2] = pagN2[n2] || { nomes: {}, pags: [] }; pagN2[n2].nomes[n] = true; pagN2[n2].pags.push([dia, val]);
+    }
   });
-  Object.keys(pag).forEach(function (c) { pag[c].sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; }); });
+  Object.keys(pag).forEach(function (c) { pag[c].sort(porData); });
+  Object.keys(pagN).forEach(function (c) { pagN[c].sort(porData); });
+  Object.keys(pagN2).forEach(function (c) { pagN2[c].pags.sort(porData); });
   var vozDias = {}, vozId = {}, telId = {};
   voz.rows.forEach(function (r) {
     var n = chaveNome_(pegaAlt_(r, iV, gV[0])), dia = data_(pegaAlt_(r, iV, gV[3]), fuso).iso, id = inteiro_(pegaAlt_(r, iV, gV[1]));
@@ -219,17 +232,22 @@ function cobranca_(src, fuso) {
     if (cod === '' && nomeCods[n] && Object.keys(nomeCods[n]).length === 1) cod = Number(Object.keys(nomeCods[n])[0]);
     var vd = Object.keys(vozDias[n] || {}).sort(), cd = Object.keys(chatDias[n] || {}).sort(), todos = vd.concat(cd).sort(), contato = todos.length ? todos[0] : '';
     var canal = vd.length && cd.length ? 'voz+chat' : vd.length ? 'voz' : cd.length ? 'chat' : '';
-    var pagou = '', valPago = '', canalPagou = '', diasE = '', diasC = '';
+    var pagou = '', valPago = '', canalPagou = '', diasE = '', diasC = '', porNome = 0;
     if (cod !== '') {
       var ps = pag[cod] || [];
       for (var k = 0; k < ps.length; k++) { if (ps[k][0] >= entrada) { pagou = ps[k][0]; valPago = ps[k][1]; break; } }
+    } else {
+      // sem código: procura o pagamento pelo nome na ARRECADAÇÃO DETALHADA (1 = mesmo nome; 2 = nome parecido, só quando único)
+      var pn = pagN[n] || [], g2 = pagN2[chaveNome2_(n)];
+      for (var k2 = 0; k2 < pn.length; k2++) { if (pn[k2][0] >= entrada) { pagou = pn[k2][0]; valPago = pn[k2][1]; porNome = 1; break; } }
+      if (!pagou && g2 && Object.keys(g2.nomes).length === 1) { for (var k3 = 0; k3 < g2.pags.length; k3++) { if (g2.pags[k3][0] >= entrada) { pagou = g2.pags[k3][0]; valPago = g2.pags[k3][1]; porNome = 2; break; } } }
     }
     if (pagou) {
       var lv = maxAte_(vd, pagou), lc = maxAte_(cd, pagou), ult = lv > lc ? lv : lc;
       canalPagou = ult === '' ? '' : (lv === lc ? 'voz+chat' : ult === lv ? 'voz' : 'chat');
       diasE = difDias_(entrada, pagou); diasC = contato ? difDias_(contato, pagou) : '';
     }
-    out.push([c.pj ? 'PJ' : 'PF', entrada, x.atraso, Math.round(x.valor * 100) / 100, canal, contato, vd.length, cd.length, dias.length, cod === '' ? 0 : 1, pagou, valPago, diasE, diasC, pagou ? canalPagou : '', mSpc[n] ? 1 : 0, mCanc[n] ? 1 : 0, mCont[n] ? 1 : 0, ultimo]);
+    out.push([c.pj ? 'PJ' : 'PF', entrada, x.atraso, Math.round(x.valor * 100) / 100, canal, contato, vd.length, cd.length, dias.length, cod === '' ? 0 : 1, pagou, valPago, diasE, diasC, pagou ? canalPagou : '', mSpc[n] ? 1 : 0, mCanc[n] ? 1 : 0, mCont[n] ? 1 : 0, ultimo, porNome]);
   });
   return out;
 }
